@@ -1,11 +1,33 @@
-// 学习路径：决定先补哪个知识点。想改规则只动这个文件
-function weakPoints(subject,mistakes,attempts){
+// 练习结果按科目和知识点汇总，等级只属于原题。
+const MISTAKE_LEVELS={high:'重点',normal:'普通',low:'低优先'};
+const levelRank=Object.keys(MISTAKE_LEVELS);
+const mistakeLevel=level=>Object.hasOwn(MISTAKE_LEVELS,level)?level:'normal';
+
+function pointProgress(subject,mistakes,attempts){
   const events=[
-    ...mistakes.filter(m=>m.subject===subject&&!m.deletedAt&&m.tags?.[0]).map(m=>({point:m.tags[0],correct:false,at:m.createdAt})),
-    ...attempts.filter(a=>a.subject===subject&&a.point).map(a=>({point:a.point,correct:a.correct,at:a.createdAt}))
+    ...mistakes.filter(m=>m.subject===subject&&!m.deletedAt&&m.point).map(m=>({point:m.point,correct:false,at:m.createdAt})),
+    ...attempts.filter(a=>a.subject===subject&&a.point&&typeof a.correct==='boolean')
+      .map(a=>({point:a.point,correct:a.correct,at:a.createdAt,practice:!!a.practiceId}))
   ].sort((a,b)=>a.at.localeCompare(b.at));
-  const stat={};
-  for(const e of events){const s=stat[e.point]||={point:e.point,wrong:0,streak:0};if(e.correct)s.streak++;else{s.wrong++;s.streak=0}}
-  // 错得越多越优先，最近连续做对则降低
-  return Object.values(stat).filter(s=>s.streak<SUBJECTS[subject].mastered).map(s=>({...s,score:s.wrong/(1+s.streak)})).sort((a,b)=>b.score-a.score);
+  const stats=new Map();
+  for(const event of events){
+    if(!stats.has(event.point))stats.set(event.point,{wrong:0,streak:0,practiced:false});
+    const stat=stats.get(event.point);
+    if(event.correct)stat.streak++;
+    else{stat.wrong++;stat.streak=0}
+    stat.practiced||=!!event.practice;
+  }
+  for(const stat of stats.values())stat.mastered=stat.streak>=SUBJECTS[subject].mastered;
+  return stats;
+}
+
+function sortByLevel(a,b){return levelRank.indexOf(a.level)-levelRank.indexOf(b.level)}
+
+function practicePlan(subject,mistakes,attempts){
+  const progress=pointProgress(subject,mistakes,attempts);
+  const eligible=mistakes.filter(m=>m.subject===subject&&!m.deletedAt&&!progress.get(m.point)?.mastered);
+  const score=m=>{const p=progress.get(m.point);return p?p.wrong/(1+p.streak):0};
+  const list=eligible.sort((a,b)=>sortByLevel(a,b)||score(b)-score(a)||b.createdAt.localeCompare(a.createdAt)).slice(0,20);
+  const focus=[...new Set(list.map(m=>m.point).filter(Boolean))].slice(0,3);
+  return {list,focus,progress};
 }

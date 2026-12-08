@@ -1,9 +1,25 @@
 // 数据层：界面只通过这里读写数据。结构说明见 DATA.md
-const SCHEMA=3;
-const RAW=['photos','questions','attempts'];   // 原始事实：AI 永远不写 questions 和 photos
+const SCHEMA=5;
+const RAW=['questions','attempts'];
 const DERIVED=['analyses','practices','taxonomy'];        // 分析结果：可删除、可重做
 const STORES=[...RAW,...DERIVED];
+const OWNER_ACCOUNT='admin';
+const PROFILE_AVATARS={'🙂':'笑脸','🐱':'小猫','🐶':'小狗','🐼':'熊猫','🦊':'狐狸','🐰':'兔子','🦉':'猫头鹰','🌻':'向日葵'};
+const DEFAULT_PROFILE={id:OWNER_ACCOUNT,nickname:'admin',avatar:'🙂'};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
+
+function forOwner(store,row){
+  if(!row)return row;
+  if(store==='profiles'){
+    if(row.id!==OWNER_ACCOUNT)throw new Error('当前只支持主帐号 admin');
+    const nickname=String(row.nickname??'').trim();
+    if(!nickname||nickname.length>24)throw new Error('昵称须为 1 至 24 个字符');
+    if(!Object.hasOwn(PROFILE_AVATARS,row.avatar))throw new Error('请选择一个头像');
+    return {id:OWNER_ACCOUNT,nickname,avatar:row.avatar};
+  }
+  if(row.accountId!=null&&row.accountId!==OWNER_ACCOUNT)throw new Error('记录不属于主帐号 admin');
+  return {...row,accountId:OWNER_ACCOUNT};
+}
 
 // 第一版数据 → 版本 2 结构
 function fromV1(old){
@@ -49,6 +65,9 @@ const MIGRATIONS={
       tx.objectStore('mistakes').getAll().onsuccess=e=>{old.mistakes=e.target.result;
         const d=fromV2(old);for(const n of ['photos','questions','analyses'])d[n].forEach(x=>tx.objectStore(n).put(x))};
     };
+  },
+  5(db){
+    db.createObjectStore('profiles',{keyPath:'id'}).add(DEFAULT_PROFILE);
   }
 };
 
@@ -57,17 +76,54 @@ const done=tx=>new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=tx.onabort=()=>
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const DB={
   open(){return new Promise((ok,no)=>{const r=indexedDB.open('cuoti',SCHEMA);
-    r.onupgradeneeded=e=>{for(let v=e.oldVersion+1;v<=SCHEMA;v++)MIGRATIONS[v]?.(r.result,r.transaction)};
+    r.onupgradeneeded=e=>{
+      if(!e.oldVersion){
+        for(const name of STORES)r.result.createObjectStore(name,{keyPath:'id'});
+        MIGRATIONS[5](r.result);
+        return;
+      }
+      // 旧版本的照片表留在原设备，应用和备份只使用 STORES 中的表。
+      for(let v=e.oldVersion+1;v<=SCHEMA;v++)MIGRATIONS[v]?.(r.result,r.transaction);
+    };
     r.onsuccess=()=>{conn=r.result;conn.onversionchange=()=>conn.close();ok()};r.onerror=()=>no(r.error)})},
-  get(store,id){return req(conn.transaction(store).objectStore(store).get(id))},
-  all(store){return req(conn.transaction(store).objectStore(store).getAll())},
-  keys(store){return req(conn.transaction(store).objectStore(store).getAllKeys())},
-  // 一次写入多张表，要么全成功要么全不写。照片只能新增，不能覆盖
-  put(changes){const names=Object.keys(changes),tx=conn.transaction(names,'readwrite');
-    for(const n of names)changes[n].forEach(x=>tx.objectStore(n)[n==='photos'?'add':'put'](x));return done(tx)},
-  // 备份：一行一条记录，照片多了也不会拼成一个超大字符串
-  async dump(){const parts=[JSON.stringify({app:'cuoti',schemaVersion:SCHEMA,exportedAt:new Date().toISOString()})+'\n'];
-    for(const store of STORES)for(const id of await DB.keys(store))parts.push(new Blob([JSON.stringify({store,value:await DB.get(store,id)})+'\n']));
+  async get(store,id){return forOwner(store,await req(conn.transaction(store).objectStore(store).get(id)))},
+  async all(store){return (await req(conn.transaction(store).objectStore(store).getAll())).map(row=>forOwner(store,row))},
+  recordPracticeAttempt(attempt){
+    const row=forOwner('attempts',attempt),tx=conn.transaction('attempts','readwrite'),store=tx.objectStore('attempts');
+    const previous=store.get(row.id);
+    previous.onsuccess=()=>{if(!previous.result)store.add(row)};
+    return done(tx)
+  },
+  deletePracticeError(id){
+    const tx=conn.transaction('attempts','readwrite'),store=tx.objectStore('attempts'),request=store.get(id);
+    request.onsuccess=()=>{
+      const row=request.result;
+      if(row?.practiceId&&row.itemId&&row.correct===false)store.delete(id);
+    };
+    return done(tx)
+  },
+  // 一次写入多张表，要么全成功要么全不写
+  put(changes){const names=Object.keys(changes);
+    if(names.some(n=>n!=='profiles'&&!STORES.includes(n)))throw new Error('不能写入已停用的数据表');
+    const rows=names.map(name=>changes[name].map(row=>forOwner(name,row)));
+    const tx=conn.transaction(names,'readwrite');
+    names.forEach((name,i)=>{
+      const store=tx.objectStore(name);
+      for(const row of rows[i]){
+        if(name==='analyses'){
+          const prior=store.get(row.id);
+          prior.onsuccess=()=>store.put({...prior.result,...row});
+        }else store.put(row);
+      }
+    });
+    return done(tx)
+  },
+  // 在同一事务中读取原题、分析和练习，避免备份混入不同时间的记录。
+  async dump(){
+    const tx=conn.transaction([...STORES,'profiles']);
+    const [profile,...rows]=await Promise.all([req(tx.objectStore('profiles').get(OWNER_ACCOUNT)),...STORES.map(store=>req(tx.objectStore(store).getAll()))]);
+    const parts=[JSON.stringify({app:'cuoti',schemaVersion:SCHEMA,exportedAt:new Date().toISOString(),profile})+'\n'];
+    STORES.forEach((store,i)=>{for(const row of rows[i])parts.push(JSON.stringify({store,value:forOwner(store,row)})+'\n')});
     return new Blob(parts,{type:'application/json'})},
   async restore(file){
     const bad=()=>new Error('这不是有效的备份文件');
@@ -75,15 +131,20 @@ const DB={
     let head=null,rest='';
     const take=line=>{if(!line.trim())return;let o;try{o=JSON.parse(line)}catch(e){throw bad()}
       if(!head){head=o;if(o.schemaVersion>SCHEMA)throw new Error('备份来自更新的版本，请先联网更新应用');return}
-      if(!data[o.store]||!o.value?.id)throw bad();data[o.store].push(o.value)};
+      if(o.store==='photos'&&(head.schemaVersion??0)<4)return;
+      if(!STORES.includes(o.store)||!o.value?.id)throw bad();data[o.store].push(o.value)};
     const reader=file.stream().pipeThrough(new TextDecoderStream()).getReader();
     for(;;){const {value,done:end}=await reader.read();if(end)break;const lines=(rest+value).split('\n');rest=lines.pop();lines.forEach(take)}
     take(rest);
-    if(head&&Array.isArray(head.mistakes))Object.assign(data,fromV2(head.schemaVersion?head:fromV1(head))); // 旧版备份
+    if(head&&Array.isArray(head.mistakes)){
+      const legacy=fromV2(head.schemaVersion?head:fromV1(head));
+      for(const n of STORES)if(legacy[n])data[n]=legacy[n];
+    }
     else if(head?.app!=='cuoti')throw bad();
-    for(const n of STORES)data[n]=data[n].map(x=>({...x,id:String(x.id).replace(/[^\w-]/g,'')}));
-    data.photos=data.photos.filter(x=>String(x.data).startsWith('data:image/'));
-    const tx=conn.transaction(STORES,'readwrite');
+    const profile=forOwner('profiles',head.profile);
+    for(const n of STORES)data[n]=data[n].map(x=>forOwner(n,{...x,id:String(x.id).replace(/[^\w-]/g,'')}));
+    const tx=conn.transaction([...STORES,'profiles'],'readwrite');
     for(const n of STORES){const s=tx.objectStore(n);s.clear();data[n].forEach(x=>s.put(x))}
+    if(profile)tx.objectStore('profiles').put(profile);
     await done(tx)}
 };
