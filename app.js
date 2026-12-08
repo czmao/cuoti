@@ -176,7 +176,10 @@ profile(){const p=S.profile;
     <label class="profile-avatar-picker" title="更换头像"><input id="profileAvatarFile" type="file" accept="${AVATAR_ACCEPT}" aria-label="更换头像"><span class="avatar avatar-large" id="profileAvatarPreview" aria-hidden="true">${avatarContent(profileAvatarDraft)}</span></label>
     <div><h2>帐号资料</h2><div class="sub">帐号 ${esc(p.id)}</div></div></div>
   <label class="profile-nickname"><span>昵称</span><input id="nickname" maxlength="24" value="${esc(p.nickname)}"></label>
-  <div class="row"><button class="p" data-a="saveProfile">保存</button><button data-a="closeProfile">返回</button><span id="profileStatus" class="sub" role="status"></span></div></section>`},
+  <div class="row profile-actions">
+    <span id="profileStatus" class="sub" role="status"></span>
+    <div class="row profile-buttons"><button class="p" data-a="saveProfile">保存</button><button data-a="closeProfile">返回</button></div>
+  </div></section>`},
 book(){
   if(draft)return review();
   const mistakes=mine().reverse();
