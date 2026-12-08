@@ -89,6 +89,16 @@ button.p{background:var(--ac);border-color:var(--ac);color:var(--on-ac)}
 button:disabled{opacity:.5}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 summary{min-height:44px;padding-block:8px;cursor:pointer}
+.settings-config>summary{font-size:20px;font-weight:650}
+.settings-actions{justify-content:flex-end}
+.settings-token-row{display:flex;justify-content:space-between;align-items:center;gap:4px}
+.settings-token-row label{min-width:0;font-size:14px;line-height:1.35}
+.settings-token-row label span{display:inline-block}
+.settings-token-note{color:var(--sub);font-size:12px}
+.settings-token-buttons{flex:none;gap:6px}
+.settings-token-buttons button{padding-inline:4px;font-size:14px;white-space:nowrap}
+.settings-status{margin:8px 0 0}
+.settings-status:empty{position:absolute;margin:0}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .subject-picker,.card-actions{margin-bottom:12px}
 .empty-book{margin:0;padding:18px;border:1px dashed #bdcbe0;border-radius:14px;background:#ffffffa8}
@@ -106,42 +116,49 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .pet-affection>*{grid-row:1}
 .fish-reward>*{grid-row:2}
 .pet-affection{color:#a62e51}
-.pet-affection .pet-symbol,.pet-heart{color:#ed4d76;font-weight:700}
-.pet-target{position:relative}
+.pet-affection .pet-symbol{color:#ed4d76}
+.pet-affection .is-glowing{animation:affection-glow 500ms ease-out}
+@keyframes affection-glow{0%,25%{color:#ff3767;filter:drop-shadow(0 0 5px #ff80a4)}100%{filter:none}}
+.pet-target{--feed-time:1900ms;position:relative}
 .pet-head,.avatar-cat{background:url('pet-feed.png') no-repeat;background-size:2000% 100%;background-position:0 50%}
 .pet-head{width:66px;height:66px}
 .pet-target[data-feed-angle="0"]{--bite-tilt:22deg;--bite-rest:12deg}
 .pet-target[data-feed-angle="1"]{--bite-tilt:-25deg;--bite-rest:-12deg}
 .pet-target[data-feed-angle="2"]{--bite-tilt:3deg;--bite-rest:0deg}
-.pet-bites{position:absolute;z-index:1;top:74%;left:50%;width:24px;height:15px;opacity:0;pointer-events:none}
-.is-feeding .pet-bites{animation:bring-cookie 820ms ease-out both}
-.is-feeding .pet-bite-fish{animation:eat-cookie 820ms steps(1,end) both}
-.pet-bite-fish svg{display:block;width:24px;height:15px}
-.pet-heart{position:absolute;top:2px;right:0;opacity:0;font-size:13px;white-space:nowrap;pointer-events:none}
-.is-feeding .pet-head{animation:cat-feeding 760ms steps(19,end)}
-.is-feeding .pet-heart{animation:pet-heart 800ms ease-out both}
+.pet-feeding-area{--feed-width:18px;--feed-height:11px;--feed-gap:2px;position:absolute;inset:0;clip-path:circle(50%);pointer-events:none}
+.pet-bite-shapes{position:absolute}
+.pet-feed-line{position:absolute;left:calc(50% + 3px - var(--feed-width)/2);top:calc(74% - var(--feed-height)/2)}
+.pet-feed-line,.pet-queue-row{display:flex;align-items:center;gap:var(--feed-gap)}
+.pet-feed-line svg{display:block;width:var(--feed-width);height:var(--feed-height);flex:none}
+.pet-bites{flex:none;opacity:0}
+.is-feeding .pet-feed-line{animation:advance-fish var(--feed-time) ease-out both}
+.is-feeding .pet-bites{animation:turn-cookie var(--feed-time) ease-out both}
+.is-feeding .pet-bite-fish{animation:eat-cookie var(--feed-time) steps(1,end) both}
+.is-feeding .pet-head{animation:cat-feeding var(--feed-time) steps(19,end)}
 @keyframes cat-feeding{from{background-position:0 50%}to{background-position:100% 50%}}
-@keyframes pet-heart{0%{opacity:0;transform:translateY(5px)}20%,62%{opacity:1}100%{opacity:0;transform:translateY(-24px)}}
-@keyframes bring-cookie{
-  0%{opacity:0;transform:translate(-50%,calc(-50% + 22px)) rotate(var(--bite-tilt))}
-  24%,90%{opacity:1;transform:translate(-50%,-50%) rotate(var(--bite-rest))}
-  100%{opacity:0;transform:translate(-50%,-50%) rotate(var(--bite-rest))}
+@keyframes advance-fish{
+  0%{transform:translateX(calc(var(--feed-width) + var(--feed-gap)))}
+  15%,100%{transform:translateX(0)}
+}
+@keyframes turn-cookie{
+  0%{opacity:1;transform:rotate(var(--bite-tilt))}
+  15%,100%{opacity:1;transform:rotate(var(--bite-rest))}
 }
 @keyframes eat-cookie{
-  0%,29%{clip-path:inset(0)}
-  30%,49%{clip-path:polygon(28% 0,100% 0,100% 100%,28% 100%,31% 77%,25% 60%,30% 38%,24% 20%)}
-  50%,69%{clip-path:polygon(56% 0,100% 0,100% 100%,55% 100%,58% 76%,52% 60%,57% 40%,51% 18%)}
-  70%,84%{clip-path:polygon(81% 0,100% 0,100% 100%,81% 100%,77% 72%,80% 48%,76% 25%)}
-  85%,100%{clip-path:inset(0 0 0 100%)}
+  0%{clip-path:inset(0)}
+  20%{clip-path:url(#fishBiteCenter)}
+  40%{clip-path:url(#fishBiteLeft)}
+  60%{clip-path:url(#fishBiteRight)}
+  80%{clip-path:url(#fishBiteTail)}
+  100%{clip-path:inset(100% 0 0)}
 }
 @media(prefers-reduced-motion:reduce){
-  .is-feeding .pet-head,.is-feeding .pet-heart,.is-feeding .pet-bites,.is-feeding .pet-bite-fish{animation:none}
-  .is-feeding .pet-heart{opacity:1}
+  .is-feeding .pet-head,.is-feeding .pet-feed-line,.is-feeding .pet-bites,.is-feeding .pet-bite-fish{animation:none}
 }
 #fishReset{grid-column:1/-1}
 #fishReset:empty{display:none}
 #fishReset button{min-height:44px;padding-inline:9px;font-size:13px}
-.fish-reward .fish-treat{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;margin:0;padding:0;opacity:0;touch-action:manipulation}
+.fish-reward .fish-treat{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;margin:0;padding:0;opacity:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .fish-cookie{display:grid;place-items:center;width:100%;pointer-events:none}
 .fish-cookie svg{width:29px;height:20px}
 .fish-treat:disabled+.fish-cookie{opacity:.5}
@@ -202,6 +219,7 @@ img.q{display:block;width:auto;height:auto;max-width:100%;max-height:min(62vh,62
 .view-heading{margin:0 0 16px;font-size:24px;line-height:1.4}
 h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 @media(max-width:480px){.segmented{gap:2px}.segmented button{padding-inline:9px;font-size:15px}}
+@media(max-width:24rem){.settings-token-note{font-size:11px}}
 @media(hover:hover){
   button:hover:not(:disabled){border-color:#b7c8ed;background:var(--ac-soft)}
   button.p:hover:not(:disabled){background:var(--ac-hover);color:var(--on-ac)}
@@ -211,10 +229,10 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
   .fish-treat:hover:not(:disabled)+.fish-cookie .fish-normal{visibility:hidden}
 }
 @media(min-width:48rem){
-  .settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
   .answer-list{grid-template-columns:repeat(2,minmax(0,1fr))}
   .review-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+@media(min-width:50rem){.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}}
 @media(min-width:60rem) and (orientation:landscape){
   .book-layout,.review-layout{display:grid;gap:20px;align-items:start}
   .book-layout{grid-template-columns:minmax(250px,.7fr) minmax(0,1.3fr)}

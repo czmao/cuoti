@@ -23,7 +23,25 @@ function fishCookie(highlight){
 }
 const FISH_COOKIE_REST=fishCookie(false);
 const FISH_COOKIE=FISH_COOKIE_REST+fishCookie(true);
-let draft=null,scanning=false,tab='book',profileReturn='book',profileAvatarDraft=DEFAULT_PROFILE.avatar,subj='math',fishFeedback='',feedingCat=false,petAnimationTimer;
+const FISH_BITE_CENTER='C.48 .57 .54 .57 .59 .54';
+const FISH_BITE_LEFT='M0 .20 C.06 .23 .07 .39 .16 .49 Q.25 .62 .36 .55 Q.39 .53 .43 .52';
+const FISH_BITE_RIGHT_EDGE='C.72 .46 .79 .26 .83 .10 Q.85 .01 .88 0 H1';
+const FISH_BITE_SHAPES=`<svg class="pet-bite-shapes" aria-hidden="true" width="0" height="0"><defs>
+  <clipPath id="fishBiteCenter" clipPathUnits="objectBoundingBox">
+    <path d="M0 0 H.20 C.26 0 .24 .36 .43 .52 ${FISH_BITE_CENTER} ${FISH_BITE_RIGHT_EDGE} V1 H0 Z"/>
+  </clipPath>
+  <clipPath id="fishBiteLeft" clipPathUnits="objectBoundingBox">
+    <path d="${FISH_BITE_LEFT} ${FISH_BITE_CENTER} ${FISH_BITE_RIGHT_EDGE} V1 H0 Z"/>
+  </clipPath>
+  <clipPath id="fishBiteRight" clipPathUnits="objectBoundingBox">
+    <path d="${FISH_BITE_LEFT} ${FISH_BITE_CENTER} C.64 .54 .67 .56 .72 .57 C.82 .61 .89 .50 .93 .43 Q.97 .35 1 .31 V1 H0 Z"/>
+  </clipPath>
+  <clipPath id="fishBiteTail" clipPathUnits="objectBoundingBox">
+    <path d="${FISH_BITE_LEFT} C.452 .542 .476 .554 .50 .56 C.48 .62 .43 .69 .43 .76 Q.43 .90 .49 1 H0 Z"/>
+  </clipPath>
+</defs></svg>`;
+let draft=null,scanning=false,tab='book',profileReturn='book',profileAvatarDraft=DEFAULT_PROFILE.avatar,subj='math',fishFeedback='';
+let feedingCat=false,pendingFeeds=0,affectionBeforeFeed=null;
 let settingsReturn={tab:'book',scroll:0};
 let revealedPractice='',openProcesses=new Set();
 let S={mistakes:[],practices:[],attempts:[],analyses:[],tax:{},profile:DEFAULT_PROFILE,fish:0,affection:0};
@@ -99,30 +117,47 @@ async function record(itemId,correct){
 }
 
 async function feedCat(){
-  if(feedingCat)return false;
+  if(S.fish<=pendingFeeds)return;
+  pendingFeeds++;
+  renderPet();
+  if(feedingCat)return;
   feedingCat=true;
-  const fish=$('fishTreat');
-  fish.disabled=true;
   try{
-    const fed=PRACTICE_DEMO?S.fish>0:await DB.feedCat();
-    if(PRACTICE_DEMO){if(fed){S.fish--;S.affection+=5}}
-    else await reload();
-    fishFeedback=fed?'好感度 +5':'小鱼干不足';
-    renderPet();
-    const feedback=document.querySelector('.fish-feedback');
-    if(feedback)feedback.textContent=fishFeedback;
-    if(fed){
-      const cat=$('petTarget');
-      clearTimeout(petAnimationTimer);
-      cat.classList.remove('is-feeding');
-      cat.dataset.feedAngle=String(Math.floor(Math.random()*3));
-      void cat.offsetWidth;
-      cat.classList.add('is-feeding');
-      petAnimationTimer=setTimeout(()=>cat.classList.remove('is-feeding'),850);
+    while(pendingFeeds>0){
+      affectionBeforeFeed=S.affection;
+      const fed=PRACTICE_DEMO?S.fish>0:await DB.feedCat();
+      if(PRACTICE_DEMO){if(fed){S.fish--;S.affection+=5}}
+      else await reload();
+      pendingFeeds--;
+      if(fed){
+        renderPet();
+        const cat=$('petTarget'),bite=$('petBiteFish');
+        cat.dataset.feedAngle=String(Math.floor(Math.random()*3));
+        void cat.offsetWidth;
+        cat.classList.add('is-feeding');
+        await Promise.allSettled(bite.getAnimations().map(animation=>animation.finished));
+        cat.classList.remove('is-feeding');
+      }else pendingFeeds=0;
+      const gained=fed&&S.affection>affectionBeforeFeed;
+      affectionBeforeFeed=null;
+      renderPet();
+      if(gained){
+        const heart=$('affectionHeart');
+        heart.classList.remove('is-glowing');
+        void heart.offsetWidth;
+        heart.classList.add('is-glowing');
+      }
+      fishFeedback=fed?'好感度 +5':'小鱼干不足';
+      const feedback=document.querySelector('.fish-feedback');
+      if(feedback)feedback.textContent=fishFeedback;
     }
-  }catch(error){alert(error.message)}
-  finally{feedingCat=false;fish.disabled=S.fish<=0}
-  return false;
+  }catch(error){pendingFeeds=0;alert(error.message)}
+  finally{
+    affectionBeforeFeed=null;
+    feedingCat=false;
+    $('petTarget').classList.remove('is-feeding');
+    renderPet();
+  }
 }
 
 const picker=()=>`<div class="segmented subject-picker" role="group" aria-label="科目">${Object.entries(SUBJECTS).map(([k,v])=>`<button class="${k===subj?'on':''}" aria-pressed="${k===subj}" data-a="subj" data-v="${k}">${v.name}</button>`).join('')}</div>`;
@@ -225,27 +260,42 @@ practiceHistory(){
       return `<div class="card"><div class="sub">${esc(new Date(a.createdAt).toLocaleString('zh-CN',{hour12:false}))}</div><div class="pre">${esc(x?.question||'题目内容已不可用')}</div>${answer?`<details><summary>参考答案</summary><div class="pre">${esc(answer)}</div></details>`:''}<div class="row card-actions"><button data-a="deletePracticeError" data-v="${esc(a.id)}">删除</button></div></div>`;
     }).join(''):'<p class="sub">暂无练习错题</p>');
 },
-set(){const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c.base;return `<h2 class="view-heading">设置</h2><div class="settings-grid"><div class="card"><h3>AI 接口</h3>
-  <label>服务商<select id="preset"><option value="">自定义</option>${Object.entries(PROVIDERS).map(([url,name])=>`<option value="${url}" ${url===preset?'selected':''}>${name}</option>`).join('')}</select></label>
-  ${field('base','接口地址',c.base)}${field('model','模型（识别照片需支持图片）',c.model,fixed)}
-  <label>API Key（仅存此浏览器）<input id="key" type="password" autocomplete="off" value="${esc(c.key)}"></label>
-  <div class="row"><button class="p" data-a="cfg">保存并测试</button><button data-a="clearKey">清除 API Key</button></div></div>
-  <div class="card"><h3>GitHub 备份</h3>
-  <p class="sub">备份公开可读，含头像和题目配图，不含整页照片或密钥。</p>
-  <label>GitHub 令牌（仅存此浏览器）<input id="githubToken" type="password" autocomplete="off" value="${esc(GitBackup.token())}"></label>
-  <div class="row"><button data-a="saveToken">保存令牌</button><button data-a="clearToken">清除令牌</button><span id="tokenStatus" class="sub" role="status"></span></div>
-  <div class="row" style="margin-top:12px"><button class="p" data-a="backupToGitHub">备份到 GitHub</button><button data-a="restoreFromGitHub">从 GitHub 恢复</button></div>
-  <p id="backupStatus" class="sub" role="status">恢复会覆盖此浏览器的错题和帐号资料。</p></div></div>`}
+set(){const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c.base;return `<h2 class="view-heading">设置</h2><div class="settings-grid"><div class="card">
+  <details class="settings-config"><summary>AI 接口</summary>
+    <label>服务商<select id="preset"><option value="">自定义</option>${Object.entries(PROVIDERS).map(([url,name])=>`<option value="${url}" ${url===preset?'selected':''}>${name}</option>`).join('')}</select></label>
+    ${field('base','接口地址',c.base)}${field('model','模型（识别照片需支持图片）',c.model,fixed)}
+    <label>API Key（仅存此浏览器）<input id="key" type="password" autocomplete="off" value="${esc(c.key)}"></label>
+  </details>
+  <div class="row settings-actions"><button class="p" data-a="cfg">保存并测试</button><button data-a="clearKey">清除 API Key</button></div>
+  <p id="aiStatus" class="sub settings-status" role="status"></p></div>
+  <div class="card">
+  <details class="settings-config"><summary>GitHub 备份</summary>
+    <p class="sub">备份公开可读，含头像和题目配图，不含整页照片或密钥。</p>
+    <div class="settings-token-row">
+      <label for="githubToken"><span>GitHub 令牌</span><span class="settings-token-note">（仅存此浏览器）</span></label>
+      <div class="row settings-token-buttons"><button data-a="saveToken">保存令牌</button><button data-a="clearToken">清除令牌</button></div>
+    </div>
+    <input id="githubToken" type="password" autocomplete="off" value="${esc(GitBackup.token())}">
+    <p id="tokenStatus" class="sub settings-status" role="status"></p>
+    <p class="sub">恢复会覆盖此浏览器的错题和帐号资料。</p>
+  </details>
+  <div class="row settings-actions"><button class="p" data-a="backupToGitHub">备份到 GitHub</button><button data-a="restoreFromGitHub">从 GitHub 恢复</button></div>
+  <p id="backupStatus" class="sub settings-status" role="status"></p></div></div>`}
 };
 function renderIdentity(){const p=S.profile;$('identity').innerHTML=PRACTICE_DEMO?'<a class="demo-exit" href="./">返回错题本</a>':`<button class="identity-button" type="button" data-a="openProfile" aria-label="编辑主帐号资料"><span class="avatar" aria-hidden="true">${avatarContent(p.avatar)}</span><span class="identity-name">${esc(p.nickname)}</span></button>`}
 function renderPet(){
   const dock=$('petDock');
   if(!$('fishTreat')){
     dock.innerHTML=`<div class="pet-handle" id="petDragHandle" tabindex="0" title="拖动小猫浮窗" aria-label="小猫浮窗，可拖动或用方向键移动">
-        <div class="pet-target" id="petTarget"><div class="pet-head" role="img" aria-label="小黑猫"></div><div class="pet-bites" aria-hidden="true"><div class="pet-bite-fish">${FISH_COOKIE_REST}</div></div><span class="pet-heart" aria-hidden="true">♥ +5</span></div>
+        <div class="pet-target" id="petTarget"><div class="pet-head" role="img" aria-label="小黑猫"></div>
+          <div class="pet-feeding-area" aria-hidden="true">${FISH_BITE_SHAPES}<div class="pet-feed-line">
+            <div class="pet-bites"><div class="pet-bite-fish" id="petBiteFish">${FISH_COOKIE_REST}</div></div>
+            <div class="pet-queue-row" id="petQueue"></div>
+          </div></div>
+        </div>
       </div>
       <div class="pet-stats">
-        <div class="pet-meter pet-affection"><output id="affection" aria-label="好感度"></output><span class="pet-symbol" aria-hidden="true"><svg width="19" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.9 13C-1 8 5.7 1.4 10.4 6l1.6 1.6L13.6 6C18.3 1.4 25 8 20.1 13Z"/></svg></span></div>
+        <div class="pet-meter pet-affection"><output id="affection" aria-label="好感度"></output><span class="pet-symbol" id="affectionHeart" aria-hidden="true"><svg width="19" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.9 13C-1 8 5.7 1.4 10.4 6l1.6 1.6L13.6 6C18.3 1.4 25 8 20.1 13Z"/></svg></span></div>
         <div class="pet-meter fish-reward"><output id="fishBalance" aria-label="小鱼干余额"></output><span class="pet-symbol">
           <button class="fish-treat" type="button" id="fishTreat" aria-label="喂小猫一条小鱼干"></button>
           <span class="fish-cookie" aria-hidden="true">${FISH_COOKIE}</span>
@@ -255,10 +305,14 @@ function renderPet(){
     $('fishTreat').addEventListener('click',feedCat);
     bindFloatingPet(dock,$('petDragHandle'));
   }
-  $('affection').textContent=S.affection;
-  $('fishBalance').textContent=S.fish;
+  const affection=String(affectionBeforeFeed??S.affection),output=$('affection');
+  if(output.textContent!==affection)output.textContent=affection;
+  const available=S.fish<0?S.fish:Math.max(0,S.fish-pendingFeeds);
+  $('fishBalance').textContent=available;
   $('fishBalance').classList.toggle('fish-negative',S.fish<0);
-  $('fishTreat').disabled=feedingCat||S.fish<=0;
+  $('fishTreat').disabled=available<=0;
+  const queue=$('petQueue'),visible=Math.min(pendingFeeds,5);
+  if(queue.childElementCount!==visible)queue.innerHTML=FISH_COOKIE_REST.repeat(visible);
   const reset=$('fishReset');
   if(S.fish<0&&!reset.firstChild)reset.innerHTML='<button data-a="clearFish" aria-label="清零小鱼干">清零</button>';
   else if(S.fish>=0&&reset.firstChild)reset.replaceChildren();
@@ -277,6 +331,12 @@ function updateModelField(){
   if(fixed)model.value=DEEPSEEK_MODEL;
   else if(model.readOnly)model.value='';
   model.readOnly=fixed;
+}
+
+function revealSettingField(id){
+  const field=$(id);
+  field.closest('details').open=true;
+  field.focus();
 }
 
 // 压缩后的整页只用于识别和核对。
@@ -414,14 +474,18 @@ async tidy(){const s=subj,points=[...new Set([...knownPoints()[s],...S.attempts.
 async untidy(){if(!confirm('撤销这一科的归并和大类？'))return false;await DB.put({taxonomy:[{id:subj,alias:{},category:{},updatedAt:new Date().toISOString()}]});await reload()},
 right:v=>record(v,true),wrong:v=>record(v,false),
 async cfg(){const c={base:$('base').value.trim(),model:$('model').value.trim(),key:$('key').value.trim()};
-  if(c.base&&!c.base.startsWith('https://'))throw new Error('接口地址要以 https:// 开头');
+  $('aiStatus').textContent='';
+  const missing=Object.keys(c).find(key=>!c[key]);
+  if(missing){revealSettingField(missing);throw new Error('请填写接口地址、模型和 API Key')}
+  if(!c.base.startsWith('https://')){revealSettingField('base');throw new Error('接口地址要以 https:// 开头')}
   AI.save(c);await AI.chat('只回复：好');alert('连接成功');return false},
-clearKey(){AI.save({...AI.config,key:''});$('key').value='';return false},
+clearKey(){AI.save({...AI.config,key:''});$('key').value='';$('aiStatus').textContent='已清除 API Key';return false},
 saveToken(){const token=$('githubToken').value.trim();
   if(!token.startsWith('github_pat_'))throw new Error('请输入 GitHub 细粒度令牌（以 github_pat_ 开头）');
   GitBackup.saveToken(token);$('githubToken').value=token;$('tokenStatus').textContent='已保存在当前浏览器';return false},
 clearToken(){GitBackup.clearToken();$('githubToken').value='';$('tokenStatus').textContent='已从当前浏览器清除';return false},
 async backupToGitHub(){const status=$('backupStatus');
+  if(!GitBackup.token())revealSettingField('githubToken');
   await GitBackup.save();status.textContent='已备份到 GitHub';return false},
 async restoreFromGitHub(){const status=$('backupStatus');
   const backup=await GitBackup.load();
@@ -479,7 +543,7 @@ document.addEventListener('change',async e=>{const t=e.target;
 
 if(PRACTICE_DEMO){
   tab='practice';
-  S.fish=3;
+  S.fish=8;
   S.practices=[{id:'demo',subject:'math',createdAt:'2026-01-01T00:00:00.000Z',items:DEMO_QUESTIONS.map(({q},i)=>({id:'demo-'+(i+1),question:q,point:''}))}];
   render();
 }else{
