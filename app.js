@@ -160,8 +160,17 @@ book(){
   if(draft)return review();
   const mistakes=mine().reverse();
   return `<div class="${mistakes.length?'book-layout':''}"><section class="card scan-card"><h3>添加错题</h3>
-  <div class="row scan-actions"><label class="image-picker primary-picker"><input type="file" id="scan-camera" accept="image/*" capture="environment" ${scanning?'disabled':''}><span>拍照</span></label>
-  <label class="image-picker"><input type="file" id="scan" accept="image/*" ${scanning?'disabled':''}><span>从相册选</span></label><span class="sub scan-status" role="status">${scanning?'识别中…':''}</span></div></section>
+  <div class="row scan-actions">
+    <label class="image-picker" title="拍照">
+      <input type="file" id="scan-camera" accept="image/*" capture="environment" aria-label="拍照" ${scanning?'disabled':''}>
+      <span aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
+    </label>
+    <label class="image-picker" title="从相册选">
+      <input type="file" id="scan" accept="image/*" aria-label="从相册选" ${scanning?'disabled':''}>
+      <span aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="15.5" cy="9" r="1.5"/><path d="m3 16 5-5 5 5 2.5-2.5L21 19"/></svg></span>
+    </label>
+    <span class="sub scan-status" role="status">${scanning?'识别中…':''}</span>
+  </div></section>
   <section aria-label="已保存的错题">${picker()}${mistakes.length?`<div class="row card-actions"><button data-a="tidy">整理分类</button>${Object.keys(S.tax[subj]?.category||{}).length?'<button data-a="untidy">撤销分类</button>':''}</div>${mistakeGroups(mistakes)}`:'<p class="sub empty-book">暂无错题</p>'}</section></div>`;
 },
 practice(){
@@ -213,7 +222,10 @@ function renderPet(){
       </div>
       <div class="pet-stats">
         <div class="pet-meter pet-affection"><output id="affection" aria-label="好感度"></output><span class="pet-symbol" aria-hidden="true"><svg width="19" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.9 13C-1 8 5.7 1.4 10.4 6l1.6 1.6L13.6 6C18.3 1.4 25 8 20.1 13Z"/></svg></span></div>
-        <div class="pet-meter fish-reward"><output id="fishBalance" aria-label="小鱼干余额"></output><span class="pet-symbol"><button class="fish-treat" type="button" id="fishTreat" aria-label="喂小猫一条小鱼干">${FISH_COOKIE}</button></span></div>
+        <div class="pet-meter fish-reward"><output id="fishBalance" aria-label="小鱼干余额"></output><span class="pet-symbol">
+          <button class="fish-treat" type="button" id="fishTreat" aria-label="喂小猫一条小鱼干"></button>
+          <span class="fish-cookie" aria-hidden="true">${FISH_COOKIE}</span>
+        </span></div>
         <div id="fishReset"></div>
       </div>`;
     $('fishTreat').addEventListener('click',feedCat);
