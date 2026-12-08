@@ -156,6 +156,15 @@ const DB={
     };
     return done(tx)
   },
+  savePracticeDetails(id,patches){
+    const tx=conn.transaction('practices','readwrite'),store=tx.objectStore('practices');
+    const byId=new Map(patches.map(p=>[p.id,p])),request=store.get(id);
+    request.onsuccess=()=>{
+      const practice=request.result;
+      if(practice)store.put({...practice,items:practice.items.map(item=>({...item,...byId.get(item.id)}))});
+    };
+    return done(tx)
+  },
   // 一次写入多张表，要么全成功要么全不写
   put(changes){const names=Object.keys(changes);
     if(names.some(n=>n!=='profiles'&&!STORES.includes(n)))throw new Error('不能写入已停用的数据表');

@@ -4,7 +4,6 @@ const GitBackup=(()=>{
   const branch='cuoti-backup';
   const file='/contents/backups/'+OWNER_ACCOUNT+'.jsonl';
   const tokenName='cuoti.githubToken';
-  localStorage.removeItem('cuoti.backupPassword'); // 清除本地预览版留下的密码
 
   async function request(path,{token,method='GET',body,accept='application/vnd.github+json'}={}){
     const headers={Accept:accept};

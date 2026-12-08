@@ -1,53 +1,47 @@
-// Pointer Events 让鼠标和 iPad 触屏走同一套拖放流程。
-function bindFishDrag(feed){
-  const fish=document.getElementById('fishTreat');
-  const target=document.getElementById('petTarget');
-  const ghost=document.getElementById('fishGhost');
-  if(!fish||fish.disabled)return;
+function bindFloatingPet(dock,handle){
+  let drag=null;
+  const inset=8;
 
-  let drag=null,ignorePointerClick=false;
-  function overCat(event){
-    return target.contains(document.elementFromPoint(event.clientX,event.clientY));
-  }
-  function endDrag(){
-    drag=null;
-    ghost.hidden=true;
-    target.classList.remove('is-drop-target');
+  function place(left,top){
+    const {width,height}=dock.getBoundingClientRect();
+    const maxLeft=Math.max(inset,innerWidth-width-inset);
+    const maxTop=Math.max(inset,innerHeight-height-inset);
+    const minTop=Math.min(maxTop,document.querySelector('header').getBoundingClientRect().bottom+inset);
+    dock.style.left=Math.min(maxLeft,Math.max(inset,left))+'px';
+    dock.style.top=Math.min(maxTop,Math.max(minTop,top))+'px';
+    dock.style.right='auto';
   }
 
-  fish.addEventListener('pointerdown',event=>{
+  handle.addEventListener('pointerdown',event=>{
     if(!event.isPrimary||event.button!==0)return;
-    ignorePointerClick=false;
-    drag={id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};
-    fish.setPointerCapture(event.pointerId);
+    const rect=dock.getBoundingClientRect();
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
+    handle.setPointerCapture(event.pointerId);
   });
-  fish.addEventListener('pointermove',event=>{
+  handle.addEventListener('pointermove',event=>{
     if(drag?.id!==event.pointerId)return;
-    if(!drag.moved&&Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<6)return;
+    const x=event.clientX-drag.x,y=event.clientY-drag.y;
+    if(!drag.moved&&Math.hypot(x,y)<4)return;
     drag.moved=true;
-    ghost.hidden=false;
-    ghost.style.left=event.clientX+'px';
-    ghost.style.top=event.clientY+'px';
-    target.classList.toggle('is-drop-target',overCat(event));
+    place(drag.left+x,drag.top+y);
   });
-  fish.addEventListener('pointerup',event=>{
-    if(drag?.id!==event.pointerId)return;
-    const moved=drag.moved;
-    endDrag();
-    if(!moved)return;
-    ignorePointerClick=true;
-    if(overCat(event))feed();
+  // Keep the native touch gesture from suppressing a tap immediately after a drag.
+  handle.addEventListener('touchmove',event=>{
+    if(drag?.moved&&event.cancelable)event.preventDefault();
+  },{passive:false});
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(type,event=>{
+    if(drag?.id===event.pointerId)drag=null;
   });
-  for(const type of ['pointercancel','lostpointercapture'])fish.addEventListener(type,endDrag);
-  fish.addEventListener('click',event=>{
-    if(ignorePointerClick&&event.detail!==0){ignorePointerClick=false;return}
-    feed();
+  handle.addEventListener('keydown',event=>{
+    const offset={ArrowUp:[0,-12],ArrowDown:[0,12],ArrowLeft:[-12,0],ArrowRight:[12,0]}[event.key];
+    if(!offset)return;
+    const rect=dock.getBoundingClientRect();
+    event.preventDefault();
+    place(rect.left+offset[0],rect.top+offset[1]);
   });
-}
-
-function playPetFeeding(){
-  const cat=document.getElementById('petTarget');
-  if(!cat)return;
-  cat.classList.add('is-feeding');
-  setTimeout(()=>cat.classList.remove('is-feeding'),850);
+  function keepInView(){
+    if(dock.style.left){const rect=dock.getBoundingClientRect();place(rect.left,rect.top)}
+  }
+  window.addEventListener('resize',keepInView);
+  new ResizeObserver(keepInView).observe(dock);
 }

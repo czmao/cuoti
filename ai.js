@@ -1,6 +1,23 @@
 // AI 层：换接口或改提示词只动这个文件
 const DEEPSEEK_BASE='https://api.deepseek.com';
 const DEEPSEEK_MODEL='deepseek-flash';
+const SOLUTION_HEADING=/(^|[。！？?!\n])\s*(?:#{1,6}\s+|\*{1,2})?(?:最终答案|参考答案|正确答案|答案|解答|解题过程|解析|步骤|解题提示|提示)(?:\*{1,2})?\s*[:：][\s\S]*$/u;
+const promptOnly=value=>String(value??'').replace(SOLUTION_HEADING,'$1').trim();
+function shortAnswerOnly(value){
+  if(typeof value!=='string'&&typeof value!=='number')return '';
+  const answer=String(value).trim().replace(/^(?:\*{1,2})?(?:最终答案|参考答案|正确答案|答案)(?:\*{1,2})?\s*[:：](?:\*{1,2})?\s*/u,'');
+  return promptOnly(answer).split(/(?:[，,。；;]|[（(])\s*(?:因为|理由|解析|解题过程|计算过程)\s*[:：]?/u)[0].trim();
+}
+
+function savedPracticeAnswer(item){
+  const stored=shortAnswerOnly(item.shortAnswer);
+  if(stored)return stored;
+  const old=String(item.answer??'').trim();
+  // 旧版可能把答案和过程混在一起，只直接使用明确分开的答案。
+  const labeled=old.match(/^(?:最终答案|参考答案|正确答案|答案)\s*[:：]\s*([^\r\n]+)/u)?.[1];
+  if(labeled)return shortAnswerOnly(labeled);
+  return /^(?:[A-D](?:[,，、 ]?[A-D])*|[-+−]?\d[\d.,/％%²³ \p{Script=Han}]{0,18})$/u.test(old)?old:'';
+}
 const AI={
   config:{base:DEEPSEEK_BASE,model:DEEPSEEK_MODEL,key:''},
   isDeepSeek:base=>/^https:\/\/api\.deepseek\.com(?:\/v1)?\/*$/i.test(String(base).trim()),
@@ -39,12 +56,29 @@ const AI={
     return (r.items||[]).filter(x=>points.includes(x.from)&&x.to).map(x=>({from:x.from,to:String(x.to).trim(),category:String(x.category??'').trim()}));
   },
   async makePractice(subject,mistakes,focus,known,mastered){
-    const data=mistakes.map((m,i)=>({序号:i+1,知识点:m.point,题目:m.question,错误答案:m.wrongAnswer,正确答案:m.correctAnswer}));
-    const text=await AI.chat(`根据${subject.name}错题出 5 道同类型的新练习，难度适合小升初，只用纯文字能表达的题。本科出题要求：${subject.rule}。知识点划分方式：${subject.point}。优先考查：${focus.join('、')||'由你从错题判断'}。已掌握、不要出题的知识点：${mastered.join('、')||'暂无'}。给没有知识点的原错题标注知识点。同一知识点必须沿用已有名称：${known.join('、')||'暂无'}。每道练习的 point 必须与某道原错题已有或新标注的知识点完全一致。错题：${JSON.stringify(data)}\n只返回 JSON：{"items":[{"q":"题目","right":"参考答案和简短解析","point":"知识点"}],"tags":[{"n":错题序号,"point":"知识点"}]}`);
+    const data=mistakes.map((m,i)=>({序号:i+1,知识点:m.point,题目:m.question}));
+    const text=await AI.chat(`按${subject.name}错题的复习需要出 0 至 5 道同类型练习。只需要一两道时就出一两道，不用凑满；没有适合的题时返回 items:[]。难度适合小升初，只用纯文字能表达的题。本科出题要求：${subject.rule}。知识点划分方式：${subject.point}。优先考查：${focus.join('、')||'由你从错题判断'}。已掌握、不要出题的知识点：${mastered.join('、')||'暂无'}。给没有知识点的原错题标注知识点。同一知识点必须沿用已有名称：${known.join('、')||'暂无'}。每道练习的 point 必须与某道原错题已有或新标注的知识点完全一致。原错题：${JSON.stringify(data)}\n这是出题阶段。q 只写完整题面（包括必要材料和选项），不要写答案、解题过程、解析、提示，也不要标注正确选项。只返回 JSON：{"items":[{"q":"纯题面","point":"知识点"}],"tags":[{"n":错题序号,"point":"知识点"}]}`);
     const r=AI.parse(text);
-    if(!r.items?.length)throw new Error('没有生成题目，请再试一次');
-    const items=r.items.map(x=>({id:uid(),question:String(x.q??''),answer:String(x.right??''),point:String(x.point??'').trim()}));
-    const tagged=(r.tags||[]).map(t=>({m:mistakes[t.n-1],point:String(t.point??'').trim()})).filter(t=>t.m&&t.point&&!t.m.point);
+    if(!Array.isArray(r?.items))throw new Error('AI 返回的题目格式不对，请再试一次');
+    const items=r.items.filter(Boolean).map(x=>({id:uid(),question:promptOnly(x.q),point:String(x.point??'').trim()})).filter(x=>x.question);
+    const tagged=(Array.isArray(r.tags)?r.tags:[]).filter(Boolean).map(t=>({m:mistakes[t.n-1],point:String(t.point??'').trim()})).filter(t=>t.m&&t.point&&!t.m.point);
     return {items,tagged:tagged.map(t=>({id:t.m.id,point:t.point}))};
+  },
+  async practiceAnswers(subject,questions){
+    const data=questions.map(({item,number})=>({n:number,q:item.question,oldReference:item.answer||undefined}));
+    const r=AI.parse(await AI.chat(`这是${subject.name}练习的对答案阶段。按题号写最终答案，计算题保留必要单位，选择题给选项，阅读题用简短的答案要点。不写过程、推导、理由或提示。已有参考内容只作参考。题目：${JSON.stringify(data)}\n只返回 JSON：{"answers":[{"n":1,"answer":"简短答案"}]}`));
+    const answers=new Map((Array.isArray(r.answers)?r.answers:[]).filter(Boolean).map(a=>[Number(a.n),shortAnswerOnly(a.answer)]));
+    return questions.map(({item,number})=>{
+      const shortAnswer=answers.get(number);
+      if(!shortAnswer)throw new Error(`没有得到第 ${number} 题的答案，请再试一次`);
+      return {id:item.id,shortAnswer};
+    });
+  },
+  async practiceProcess(subject,item){
+    const data={q:item.question,answer:savedPracticeAnswer(item),oldReference:item.answer||undefined};
+    const r=AI.parse(await AI.chat(`只给这道${subject.name}练习题的解题过程。用纯文本换行分步，尽量简洁。已有答案作参考，发现答案存在错误时明确指出。题目：${JSON.stringify(data)}\n只返回 JSON：{"process":"分步过程"}`));
+    const process=typeof r.process==='string'?r.process.trim():'';
+    if(!process)throw new Error('没有得到解题过程，请再试一次');
+    return process;
   }
 };
