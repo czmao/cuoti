@@ -23,7 +23,7 @@ function fishCookie(highlight){
 }
 const FISH_COOKIE_REST=fishCookie(false);
 const FISH_COOKIE=FISH_COOKIE_REST+fishCookie(true);
-let draft=null,scanning=false,tab='book',profileReturn='book',subj='math',fishFeedback='',feedingCat=false,petAnimationTimer;
+let draft=null,scanning=false,tab='book',profileReturn='book',profileAvatarDraft=DEFAULT_PROFILE.avatar,subj='math',fishFeedback='',feedingCat=false,petAnimationTimer;
 let revealedPractice='',openProcesses=new Set();
 let S={mistakes:[],practices:[],attempts:[],analyses:[],tax:{},profile:DEFAULT_PROFILE,fish:0,affection:0};
 const $=id=>document.getElementById(id);
@@ -39,7 +39,7 @@ async function reload(){
   const mistakes=questions.map(q=>{
     const a=by.get(q.id)||{},subject=a.subject||'math',point=name(subject,a.point)||'';
     if(!q.deletedAt&&point&&a.category&&!categories.has(topicKey(subject,point)))categories.set(topicKey(subject,point),a.category);
-    return {id:q.id,subject,question:q.text,wrongAnswer:q.studentAnswer,correctAnswer:a.correctAnswer||'',point,tags:cleanTags(a.tags),level:mistakeLevel(a.level),starred:!!a.starred,createdAt:q.createdAt,deletedAt:q.deletedAt};
+    return {id:q.id,subject,question:q.text,diagrams:q.diagrams||[],wrongAnswer:q.studentAnswer,correctAnswer:a.correctAnswer||'',point,tags:cleanTags(a.tags),level:mistakeLevel(a.level),starred:!!a.starred,createdAt:q.createdAt,deletedAt:q.deletedAt};
   });
   S={tax,analyses,practices,attempts,profile,categories,mistakes,fish,affection};
 }
@@ -49,18 +49,23 @@ const category=(s,p)=>S.tax[s]?.category?.[p]||S.categories.get(topicKey(s,p))||
 const again=m=>({id:uid(),questionId:m.id,subject:m.subject,point:m.point,correct:false,createdAt:new Date().toISOString()});
 const knownPoints=()=>Object.fromEntries(Object.keys(SUBJECTS).map(k=>[k,[...new Set(S.mistakes.filter(m=>m.subject===k&&!m.deletedAt&&m.point).map(m=>m.point))]]));
 async function recognize(file){
-  const src=URL.createObjectURL(file);
-  let preview;
-  try{preview=await shrink(src,2200)}finally{URL.revokeObjectURL(src)}
-  const model=AI.config.model;
-  const items=await AI.readPhoto(preview,knownPoints());
-  for(const q of items){
-    q.category=category(q.subject,pointName(q.subject,q.point))||q.category;
-    q.tagText=cleanTags(q.tags).join('，');
+  const src=URL.createObjectURL(file),image=new Image();
+  try{
+    image.src=src;
+    try{await image.decode()}catch{throw new Error('图片读取失败')}
+    const preview=photoPreview(image),model=AI.config.model;
+    const items=await AI.readPhoto(preview,knownPoints());
+    for(const q of items){
+      q.category=category(q.subject,pointName(q.subject,q.point))||q.category;
+      q.tagText=cleanTags(q.tags).join('，');
+      q.diagrams=cropQuestionDiagrams(image,q.figureBoxes);
+    }
+    let dedupFailed=false;
+    try{await findDuplicates(items,S.mistakes)}catch{dedupFailed=true}
+    draft={preview,items,model,dedupFailed};
+  }finally{
+    URL.revokeObjectURL(src);
   }
-  let dedupFailed=false;
-  try{await findDuplicates(items,S.mistakes)}catch{dedupFailed=true}
-  draft={preview,items,model,dedupFailed};
 }
 const mine=()=>S.mistakes.filter(m=>m.subject===subj&&!m.deletedAt).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
 const find=id=>S.mistakes.find(m=>m.id===id);
@@ -122,7 +127,20 @@ async function feedCat(){
 const picker=()=>`<div class="segmented subject-picker" role="group" aria-label="科目">${Object.entries(SUBJECTS).map(([k,v])=>`<button class="${k===subj?'on':''}" aria-pressed="${k===subj}" data-a="subj" data-v="${k}">${v.name}</button>`).join('')}</div>`;
 const field=(id,label,v,readOnly=false)=>`<label>${label}<input id="${id}" value="${esc(v)}" ${readOnly?'readonly':''}></label>`;
 const levels=value=>Object.entries(MISTAKE_LEVELS).map(([key,name])=>`<option value="${key}" ${key===mistakeLevel(value)?'selected':''}>${name}</option>`).join('');
+function avatarContent(avatar){
+  if(avatar===DEFAULT_PROFILE.avatar)return '<span class="avatar-cat"></span>';
+  if(isAvatarImage(avatar))return `<img src="${esc(avatar)}" alt="">`;
+  return esc(avatar);
+}
+function useProfileAvatar(avatar){
+  profileAvatarDraft=avatar;
+  $('profileAvatarPreview').innerHTML=avatarContent(avatar);
+}
+function questionDiagrams(diagrams=[],draftIndex){
+  return diagrams.length?`<div class="question-diagrams">${diagrams.map((src,index)=>`<figure><img src="${esc(src)}" alt="题目配图 ${index+1}" loading="lazy">${draftIndex===undefined?'':`<button data-a="removeDiagram" data-v="${draftIndex}:${index}" aria-label="移除配图 ${index+1}">移除</button>`}</figure>`).join('')}</div>`:'';
+}
 const item=m=>`<div class="card"><div class="pre">${esc(m.question)}</div>
+${questionDiagrams(m.diagrams)}
 ${m.tags.length?`<ul class="topic-tags" aria-label="题目标签">${m.tags.map(tag=>`<li>${esc(tag)}</li>`).join('')}</ul>`:''}
 <details><summary>答案</summary><div class="pre">我的答案：${esc(m.wrongAnswer)}\n正确答案：${esc(m.correctAnswer)}</div></details>
 <div class="row card-actions"><label class="row level-control">分级<select data-level="${esc(m.id)}">${levels(m.level)}</select></label><button class="star-button" aria-pressed="${m.starred}" data-a="star" data-v="${esc(m.id)}">${m.starred?'★ 已标星':'☆ 标星'}</button><button data-a="del" data-v="${esc(m.id)}">删除</button></div></div>`;
@@ -147,14 +165,16 @@ function review(){return `<div class="review-layout"><aside class="card review-p
   <label>科目<select data-k="subject"><option value="">其他科目（暂未开通）</option>${Object.entries(SUBJECTS).map(([k,v])=>`<option value="${k}" ${k===q.subject?'selected':''}>${v.name}</option>`).join('')}</select></label>
   <div class="review-fields"><label>大类<input data-k="category" value="${esc(q.category)}"></label><label>分级<select data-k="level">${levels(q.level)}</select></label></div>
   <div class="review-fields">${[['question','题目'],['wrongAnswer','我的答案'],['correctAnswer','正确答案']].map(([k,l])=>`<label class="${k==='question'?'full-width':''}">${l}<textarea data-k="${k}">${esc(q[k])}</textarea></label>`).join('')}
+  ${questionDiagrams(q.diagrams,i)}
   <label>知识点<input data-k="point" value="${esc(q.point)}"></label><label>标签（用逗号分开）<input data-k="tagText" value="${esc(q.tagText)}"></label></div></div>`).join('')+
   '<div class="row review-actions"><button class="p" data-a="keepAll">保存勾选的题</button><button data-a="drop">放弃</button></div></section></div>'}
 
 const views={
 profile(){const p=S.profile;
-  return `<section class="card profile-card"><div class="profile-heading"><span class="avatar avatar-large" id="profileAvatarPreview" aria-hidden="true">${esc(p.avatar)}</span><div><h2>帐号资料</h2><div class="sub">帐号 ${esc(p.id)}</div></div></div>
-  <label>昵称<input id="nickname" maxlength="24" value="${esc(p.nickname)}"></label>
-  <label>头像<select id="profileAvatar">${Object.entries(PROFILE_AVATARS).map(([avatar,name])=>`<option value="${avatar}" ${avatar===p.avatar?'selected':''}>${avatar} ${name}</option>`).join('')}</select></label>
+  return `<section class="card profile-card"><div class="profile-heading">
+    <label class="profile-avatar-picker" title="更换头像"><input id="profileAvatarFile" type="file" accept="${AVATAR_ACCEPT}" aria-label="更换头像"><span class="avatar avatar-large" id="profileAvatarPreview" aria-hidden="true">${avatarContent(profileAvatarDraft)}</span></label>
+    <div><h2>帐号资料</h2><div class="sub">帐号 ${esc(p.id)}</div></div></div>
+  <label class="profile-nickname"><span>昵称</span><input id="nickname" maxlength="24" value="${esc(p.nickname)}"></label>
   <div class="row"><button class="p" data-a="saveProfile">保存</button><button data-a="closeProfile">返回</button><span id="profileStatus" class="sub" role="status"></span></div></section>`},
 book(){
   if(draft)return review();
@@ -207,13 +227,13 @@ set(){const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c
   <label>API Key（仅存此浏览器）<input id="key" type="password" autocomplete="off" value="${esc(c.key)}"></label>
   <div class="row"><button class="p" data-a="cfg">保存并测试</button><button data-a="clearKey">清除 API Key</button></div></div>
   <div class="card"><h3>GitHub 备份</h3>
-  <p class="sub">备份公开可读，不含照片、API Key 和令牌。</p>
+  <p class="sub">备份公开可读，含头像和题目配图，不含整页照片或密钥。</p>
   <label>GitHub 令牌（仅存此浏览器）<input id="githubToken" type="password" autocomplete="off" value="${esc(GitBackup.token())}"></label>
   <div class="row"><button data-a="saveToken">保存令牌</button><button data-a="clearToken">清除令牌</button><span id="tokenStatus" class="sub" role="status"></span></div>
   <div class="row" style="margin-top:12px"><button class="p" data-a="backupToGitHub">备份到 GitHub</button><button data-a="restoreFromGitHub">从 GitHub 恢复</button></div>
   <p id="backupStatus" class="sub" role="status">恢复会覆盖此浏览器的错题和帐号资料。</p></div></div>`}
 };
-function renderIdentity(){const p=S.profile;$('identity').innerHTML=PRACTICE_DEMO?'<a class="demo-exit" href="./">返回错题本</a>':`<button class="identity-button" type="button" data-a="openProfile" aria-label="编辑主帐号资料"><span class="avatar" aria-hidden="true">${esc(p.avatar)}</span><span class="identity-name">${esc(p.nickname)}</span></button>`}
+function renderIdentity(){const p=S.profile;$('identity').innerHTML=PRACTICE_DEMO?'<a class="demo-exit" href="./">返回错题本</a>':`<button class="identity-button" type="button" data-a="openProfile" aria-label="编辑主帐号资料"><span class="avatar" aria-hidden="true">${avatarContent(p.avatar)}</span><span class="identity-name">${esc(p.nickname)}</span></button>`}
 function renderPet(){
   const dock=$('petDock');
   if(!$('fishTreat')){
@@ -255,8 +275,18 @@ function updateModelField(){
   model.readOnly=fixed;
 }
 
-// 压缩后的识别图片只留在内存里，供发送和核对
-function shrink(src,max){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const k=Math.min(1,max/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.85))};i.onerror=()=>no(new Error('图片读取失败'));i.src=src})}
+// 压缩后的整页只用于识别和核对。
+function photoPreview(image){
+  const scale=Math.min(1,2200/Math.max(image.naturalWidth,image.naturalHeight));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+  canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+  const context=canvas.getContext('2d');
+  context.fillStyle='#fff';
+  context.fillRect(0,0,canvas.width,canvas.height);
+  context.drawImage(image,0,0,canvas.width,canvas.height);
+  return canvas.toDataURL('image/jpeg',.85);
+}
 
 // 返回 false 表示不需要重画界面
 const acts={
@@ -304,17 +334,21 @@ async deletePracticeError(id){
   if(!confirm('删除这次练习错题记录？'))return false;
   await DB.deletePracticeError(id);fishFeedback='';await reload()
 },
-openProfile:()=>{if(tab==='profile')return false;profileReturn=tab;tab='profile'},
+openProfile:()=>{if(tab==='profile')return false;profileAvatarDraft=S.profile.avatar;profileReturn=tab;tab='profile'},
 closeProfile:()=>{tab=profileReturn},
 async saveProfile(){
-  const nickname=$('nickname').value.trim(),avatar=$('profileAvatar').value;
+  const nicknameField=$('nickname'),status=$('profileStatus'),nickname=nicknameField.value.trim(),avatar=profileAvatarDraft;
   await DB.put({profiles:[{id:OWNER_ACCOUNT,nickname,avatar}]});
   S.profile=await DB.get('profiles',OWNER_ACCOUNT);
   renderIdentity();
-  if(tab==='profile'){$('nickname').value=S.profile.nickname;$('profileStatus').textContent='资料已保存'}
+  if(status.isConnected){nicknameField.value=S.profile.nickname;status.textContent='资料已保存'}
   return false;
 },
 drop:()=>{if(!confirm('放弃这次识别结果？'))return false;draft=null},
+removeDiagram(v){
+  const [item,index]=v.split(':').map(Number);
+  draft?.items[item]?.diagrams.splice(index,1);
+},
 async keepAll(){const chosen=draft.items.filter(q=>q.keep);
   if(!chosen.length)throw new Error('请勾选要保存的题');
   if(chosen.some(q=>!q.subject))throw new Error('请修改不支持的科目，或取消勾选');
@@ -327,7 +361,7 @@ async keepAll(){const chosen=draft.items.filter(q=>q.keep);
       rows.push({c,id:uid()});
     }
   }
-  await DB.put({attempts:repeats,questions:rows.map(({c,id})=>({id,text:c.question.trim(),studentAnswer:c.wrongAnswer.trim(),source:'photo',createdAt:now,deletedAt:null,history:[]})),
+  await DB.put({attempts:repeats,questions:rows.map(({c,id})=>({id,text:c.question.trim(),diagrams:c.diagrams,studentAnswer:c.wrongAnswer.trim(),source:'photo',createdAt:now,deletedAt:null,history:[]})),
     analyses:rows.map(({c,id})=>analysis(id,{subject:c.subject,category:c.category.trim(),point:c.point.trim(),tags:cleanTags(c.tagText.split(/[,，、\n]+/)),level:mistakeLevel(c.level),correctAnswer:c.correctAnswer.trim(),by:'ai',model:draft.model}))});
   subj=chosen[0].subject;draft=null;await reload();scrollTo(0,0);alert([rows.length?`新增 ${rows.length} 道题`:'',repeats.length?`记录 ${repeats.length} 道重复错题`:''].filter(Boolean).join('，'))},
 async del(v){if(!confirm('删除这道错题？'))return false;
@@ -404,7 +438,24 @@ document.addEventListener('change',async e=>{const t=e.target;
     return
   }
   if(t.id==='preset'&&t.value){$('base').value=t.value;updateModelField()}
-  if(t.id==='profileAvatar')$('profileAvatarPreview').textContent=t.value;
+  if(t.id==='profileAvatarFile'&&t.files[0]){
+    const file=t.files[0],status=$('profileStatus');
+    const save=document.querySelector('[data-a="saveProfile"]');
+    t.value='';t.disabled=save.disabled=true;
+    status.textContent='读取图片…';
+    try{
+      const avatar=await cropAvatar(file,t);
+      if(t.isConnected){
+        if(avatar)useProfileAvatar(avatar);
+        status.textContent=avatar?'裁剪完成，点保存':'';
+      }
+    }catch(error){status.textContent=error.message}
+    finally{
+      t.disabled=save.disabled=false;
+      if(t.isConnected)t.focus();
+    }
+    return;
+  }
   if(t.dataset.level){
     try{await DB.put({analyses:[{id:t.dataset.level,level:mistakeLevel(t.value),updatedAt:new Date().toISOString()}]});await reload();render()}catch(x){alert(x.message)}
   }

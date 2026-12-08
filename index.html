@@ -44,11 +44,27 @@ header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(
 #identity{min-width:0}
 .identity-button{display:flex;align-items:center;gap:8px;max-width:100%;min-width:44px;padding:4px 8px;font-size:14px;font-weight:600;cursor:pointer}
 .identity-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.avatar{width:28px;height:28px;display:inline-grid;place-items:center;flex:none;border-radius:50%;background:var(--warm);font-size:18px;line-height:1}
+.avatar{width:28px;height:28px;display:inline-grid;place-items:center;flex:none;border-radius:50%;overflow:hidden;background:var(--warm);font-size:18px;line-height:1}
+.avatar>img,.avatar-cat{display:block;width:100%;height:100%}
+.avatar>img{object-fit:cover}
 .avatar-large{width:58px;height:58px;font-size:32px}
 .profile-card{max-width:520px;margin:0 auto}
 .profile-heading{display:flex;align-items:center;gap:12px;margin-bottom:16px}
 .profile-heading h2{margin:0;font-size:21px}
+.profile-avatar-picker{position:relative;flex:none;cursor:pointer}
+.profile-avatar-picker:focus-within .avatar{outline:2px solid var(--ac);outline-offset:2px}
+.profile-avatar-picker input:disabled+.avatar{opacity:.5;cursor:default}
+.profile-nickname{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.profile-nickname span{white-space:nowrap}
+.profile-nickname input{flex:1;margin:0}
+.avatar-crop-dialog{width:min(400px,calc(100% - 24px));padding:clamp(14px,3vw,24px);border:1px solid var(--line);border-radius:17px;background:var(--card);color:var(--fg);box-shadow:var(--shadow)}
+.avatar-crop-dialog::backdrop{background:#202c4473}
+.avatar-crop-dialog h2{margin:0 0 12px;font-size:21px}
+.avatar-crop-preview{display:block;width:min(100%,256px,47dvh);height:auto;aspect-ratio:1;margin:0 auto 12px;border-radius:50%;box-shadow:0 0 0 2px var(--line);touch-action:none;cursor:grab}
+.avatar-crop-preview:active{cursor:grabbing}
+.avatar-crop-preview:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+.avatar-crop-hint{margin:0 0 8px;text-align:center}
+#avatarZoom{margin:0 0 8px;padding:0;accent-color:var(--ac)}
 main{padding-top:var(--gutter);padding-bottom:var(--gutter)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:clamp(16px,2.2vw,24px);margin-bottom:14px;box-shadow:var(--shadow)}
 button,input,select,textarea{min-width:0;font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:8px 14px}
@@ -60,7 +76,7 @@ input,select,textarea{width:100%;margin:5px 0 12px;background:#fbfcff;font-weigh
 .scan-actions{margin-top:16px}
 .scan-status:empty{position:absolute}
 .image-picker{position:relative}
-.image-picker input{position:absolute;width:1px;height:1px;min-height:0;padding:0;margin:0;overflow:hidden;clip-path:inset(50%)}
+.image-picker input,.profile-avatar-picker input{position:absolute;width:1px;height:1px;min-height:0;padding:0;margin:0;overflow:hidden;clip-path:inset(50%)}
 .image-picker span{display:grid;place-items:center;width:46px;height:46px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer}
 #scan-camera+span{color:var(--ac)}
 .image-picker:focus-within span{outline:2px solid var(--ac);outline-offset:2px}
@@ -90,7 +106,8 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .pet-affection{color:#a62e51}
 .pet-affection .pet-symbol,.pet-heart{color:#ed4d76;font-weight:700}
 .pet-target{position:relative}
-.pet-head{width:66px;height:66px;background:url('pet-feed.png') no-repeat;background-size:2000% 100%;background-position:0 50%}
+.pet-head,.avatar-cat{background:url('pet-feed.png') no-repeat;background-size:2000% 100%;background-position:0 50%}
+.pet-head{width:66px;height:66px}
 .pet-target[data-feed-angle="0"]{--bite-tilt:22deg;--bite-rest:12deg}
 .pet-target[data-feed-angle="1"]{--bite-tilt:-25deg;--bite-rest:-12deg}
 .pet-target[data-feed-angle="2"]{--bite-tilt:3deg;--bite-rest:0deg}
@@ -170,6 +187,10 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .sub{color:var(--sub);font-size:15px;overflow-wrap:anywhere}
 .pre{max-width:78ch;white-space:pre-wrap;overflow-wrap:anywhere}
 img.q{display:block;width:auto;height:auto;max-width:100%;max-height:min(62vh,620px);margin:12px auto 0;border-radius:8px;object-fit:contain}
+.question-diagrams{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0 12px}
+.question-diagrams figure{min-width:0;max-width:min(100%,400px);margin:0}
+.question-diagrams img{display:block;width:auto;height:auto;max-width:100%;max-height:360px;object-fit:contain}
+.question-diagrams button{margin-top:4px;font-size:14px}
 .review-editor,.review-photo,.scan-card,.book-layout>section,.settings-grid>.card{min-width:0}
 .review-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:0 12px}
 .review-fields .full-width{grid-column:1/-1}
@@ -213,8 +234,21 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 </div></header>
 <main id="main"></main>
 <aside class="pet-dock" id="petDock" aria-label="小黑猫"></aside>
+<dialog id="avatarCropDialog" class="avatar-crop-dialog" aria-labelledby="avatarCropTitle">
+  <h2 id="avatarCropTitle">裁剪头像</h2>
+  <canvas id="avatarCropPreview" class="avatar-crop-preview" width="320" height="320" tabindex="0" aria-label="拖动图片，或用方向键移动"></canvas>
+  <p class="sub avatar-crop-hint">拖动图片调整位置</p>
+  <label for="avatarZoom">缩放</label>
+  <input id="avatarZoom" type="range" min="1" max="4" step="0.01" value="1">
+  <form class="row" method="dialog">
+    <button class="p" value="apply">使用头像</button>
+    <button value="cancel">取消</button>
+  </form>
+</dialog>
 <script src="subjects.js"></script>
 <script src="db.js"></script>
+<script src="avatar.js"></script>
+<script src="diagrams.js"></script>
 <script src="backup.js"></script>
 <script src="ai.js"></script>
 <script src="dedup.js"></script>

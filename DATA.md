@@ -1,16 +1,18 @@
-# 数据结构（版本 6）
+# 数据结构（版本 7）
 
 IndexedDB 数据库名 `cuoti`。时间为 ISO 字符串。
 
 ## 主帐号
 
 - `profiles` 保存帐号资料 `{id, nickname, avatar}`。目前只有 `admin`，`id` 固定，昵称和头像可在页面顶部的资料编辑页修改。
+- `avatar` 为默认猫头 `cat`、旧版表情或裁剪后的 JPEG Data URL。图片最长边为 128 像素，原图不会写入数据库。旧版默认笑脸读取为猫头。
 - 原题、作答、分析、练习和分类均归属 `accountId: 'admin'`。旧记录没有归属字段时，读取和恢复时归入主帐号。
 
 ## 原始层（事实，AI 不改写）
-- questions 原题：id, text, studentAnswer, source(manual|photo), createdAt, deletedAt(软删除),
+- questions 原题：id, text, studentAnswer, source(manual|photo), createdAt, deletedAt(软删除), diagrams?(题目配图),
   history[旧版本人工修改记录]
-  - 新题由照片识别，核对后保存题目文字。照片只在识别和核对期间留在内存里
+  - 新题由照片识别。整页照片只在识别和核对期间使用，保存题目文字和核对后保留的配图。
+  - `diagrams` 最多 4 张，只裁剪解题所需的区域。最长边为 800 像素，使用 PNG、WebP 或 JPEG，删除原题时移除配图。
   - 已保存的题目只可删除。旧版手动录入和历史修改记录仍可读取和恢复
 - attempts 作答结果：id(practiceId_itemId), practiceId, itemId, subject, point, correct, createdAt
   - 同一道题再次做错时记一条：questionId, correct=false（不新增原题）
@@ -32,7 +34,7 @@ IndexedDB 数据库名 `cuoti`。时间为 ISO 字符串。
 - `rewards` 保存小鱼干和好感度 `{id: 'fish', period, spent, affection}`。本期练习做对加 1、做错扣 1。每喂一次猫，`spent` 加 1，`affection` 加 5。余额为负时清零会开启新的一期，保留好感度和历史作答。
 - 备份包括帐号资料、原题、作答结果、分析、练习、分类、小鱼干和好感度。JSONL 第一行含帐号资料和版本信息，之后每行是 `{store, value}`。
 - 明文备份写到公开仓库 `czmao/cuoti` 的 `cuoti-backup` 分支下的 `backups/admin.jsonl`。恢复前会确认是否覆盖本地数据和帐号资料。
-- 写入需要仅授权 `czmao/cuoti`、拥有 `Contents: Read and write` 权限的细粒度 GitHub 令牌。读取公开备份无需令牌。AI Key 和 GitHub 令牌各自保存在浏览器，可分别清除。备份不含凭据或照片。
+- 写入需要仅授权 `czmao/cuoti`、拥有 `Contents: Read and write` 权限的细粒度 GitHub 令牌。读取公开备份无需令牌。AI Key 和 GitHub 令牌各自保存在浏览器，可分别清除。备份含裁剪后的头像和题目配图，不含凭据或整页照片。
 
 ## 以后扩展
 - 新增可选字段：直接加，读取时给默认值

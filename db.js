@@ -1,11 +1,16 @@
 // 数据层：界面只通过这里读写数据。结构说明见 DATA.md
-const SCHEMA=6;
+const SCHEMA=7;
 const RAW=['questions','attempts'];
 const DERIVED=['analyses','practices','taxonomy'];        // 分析结果：可删除、可重做
 const STORES=[...RAW,...DERIVED,'rewards'];
 const OWNER_ACCOUNT='admin';
-const PROFILE_AVATARS={'🙂':'笑脸','🐱':'小猫','🐶':'小狗','🐼':'熊猫','🦊':'狐狸','🐰':'兔子','🦉':'猫头鹰','🌻':'向日葵'};
-const DEFAULT_PROFILE={id:OWNER_ACCOUNT,nickname:'admin',avatar:'🙂'};
+const LEGACY_AVATARS=['🐱','🐶','🐼','🦊','🐰','🦉','🌻'];
+const DEFAULT_PROFILE={id:OWNER_ACCOUNT,nickname:'admin',avatar:'cat'};
+const MAX_AVATAR_DATA_LENGTH=64*1024;
+const isAvatarImage=value=>typeof value==='string'&&value.length<=MAX_AVATAR_DATA_LENGTH&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(value);
+const MAX_QUESTION_DIAGRAMS=4;
+const MAX_DIAGRAM_DATA_LENGTH=128*1024;
+const isQuestionDiagram=value=>typeof value==='string'&&value.length<=MAX_DIAGRAM_DATA_LENGTH&&/^data:image\/(?:png;base64,iVBORw0KGgo|webp;base64,UklGR|jpeg;base64,\/9j\/)[A-Za-z0-9+/]*={0,2}$/.test(value);
 const DEFAULT_REWARD={id:'fish',period:0,spent:0,affection:0};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
 
@@ -15,10 +20,16 @@ function forOwner(store,row){
     if(row.id!==OWNER_ACCOUNT)throw new Error('当前只支持主帐号 admin');
     const nickname=String(row.nickname??'').trim();
     if(!nickname||nickname.length>24)throw new Error('昵称须为 1 至 24 个字符');
-    if(!Object.hasOwn(PROFILE_AVATARS,row.avatar))throw new Error('请选择一个头像');
-    return {id:OWNER_ACCOUNT,nickname,avatar:row.avatar};
+    const avatar=row.avatar==='🙂'?DEFAULT_PROFILE.avatar:row.avatar;
+    if(avatar!==DEFAULT_PROFILE.avatar&&!LEGACY_AVATARS.includes(avatar)&&!isAvatarImage(avatar))throw new Error('头像图片无效');
+    return {id:OWNER_ACCOUNT,nickname,avatar};
   }
   if(row.accountId!=null&&row.accountId!==OWNER_ACCOUNT)throw new Error('记录不属于主帐号 admin');
+  if(store==='questions'&&row.diagrams!==undefined){
+    const {diagrams,...question}=row;
+    const images=Array.isArray(diagrams)&&!row.deletedAt?diagrams.filter(isQuestionDiagram).slice(0,MAX_QUESTION_DIAGRAMS):[];
+    return {...question,...(images.length?{diagrams:images}:{}),accountId:OWNER_ACCOUNT};
+  }
   if(store==='rewards'){
     const reward={...DEFAULT_REWARD,...row};
     if(reward.id!=='fish'||[reward.period,reward.spent,reward.affection].some(n=>!Number.isSafeInteger(n)||n<0))throw new Error('小鱼干记录无效');
@@ -185,7 +196,7 @@ const DB={
   async dump(){
     const tx=conn.transaction([...STORES,'profiles']);
     const [profile,...rows]=await Promise.all([req(tx.objectStore('profiles').get(OWNER_ACCOUNT)),...STORES.map(store=>req(tx.objectStore(store).getAll()))]);
-    const parts=[JSON.stringify({app:'cuoti',schemaVersion:SCHEMA,exportedAt:new Date().toISOString(),profile})+'\n'];
+    const parts=[JSON.stringify({app:'cuoti',schemaVersion:SCHEMA,exportedAt:new Date().toISOString(),profile:forOwner('profiles',profile)})+'\n'];
     STORES.forEach((store,i)=>{for(const row of rows[i])parts.push(JSON.stringify({store,value:forOwner(store,row)})+'\n')});
     return new Blob(parts,{type:'application/json'})},
   async restore(file){
