@@ -1,11 +1,12 @@
 // 数据层：界面只通过这里读写数据。结构说明见 DATA.md
-const SCHEMA=5;
+const SCHEMA=6;
 const RAW=['questions','attempts'];
 const DERIVED=['analyses','practices','taxonomy'];        // 分析结果：可删除、可重做
-const STORES=[...RAW,...DERIVED];
+const STORES=[...RAW,...DERIVED,'rewards'];
 const OWNER_ACCOUNT='admin';
 const PROFILE_AVATARS={'🙂':'笑脸','🐱':'小猫','🐶':'小狗','🐼':'熊猫','🦊':'狐狸','🐰':'兔子','🦉':'猫头鹰','🌻':'向日葵'};
 const DEFAULT_PROFILE={id:OWNER_ACCOUNT,nickname:'admin',avatar:'🙂'};
+const DEFAULT_REWARD={id:'fish',period:0,spent:0,affection:0};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
 
 function forOwner(store,row){
@@ -18,7 +19,20 @@ function forOwner(store,row){
     return {id:OWNER_ACCOUNT,nickname,avatar:row.avatar};
   }
   if(row.accountId!=null&&row.accountId!==OWNER_ACCOUNT)throw new Error('记录不属于主帐号 admin');
+  if(store==='rewards'){
+    const reward={...DEFAULT_REWARD,...row};
+    if(reward.id!=='fish'||[reward.period,reward.spent,reward.affection].some(n=>!Number.isSafeInteger(n)||n<0))throw new Error('小鱼干记录无效');
+    return {...reward,accountId:OWNER_ACCOUNT};
+  }
   return {...row,accountId:OWNER_ACCOUNT};
+}
+
+function fishBalance(attempts,reward){
+  let balance=0;
+  for(const a of attempts){
+    if(a.practiceId&&a.itemId&&(a.fishPeriod??0)===reward.period&&typeof a.correct==='boolean')balance+=a.correct?1:-1;
+  }
+  return balance-reward.spent;
 }
 
 // 第一版数据 → 版本 2 结构
@@ -68,12 +82,34 @@ const MIGRATIONS={
   },
   5(db){
     db.createObjectStore('profiles',{keyPath:'id'}).add(DEFAULT_PROFILE);
+  },
+  6(db){
+    db.createObjectStore('rewards',{keyPath:'id'});
   }
 };
 
 let conn;
 const done=tx=>new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=tx.onabort=()=>no(new Error('保存失败，请检查存储空间'))});
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+
+// 在同一事务中检查余额并写回，防止快速投喂或多个标签页重复扣鱼。
+function updateFishReward(change){
+  const tx=conn.transaction(['attempts','rewards'],'readwrite'),rewards=tx.objectStore('rewards');
+  let updated=false;
+  const request=rewards.get('fish');
+  request.onsuccess=()=>{
+    const reward={...DEFAULT_REWARD,...request.result};
+    const attempts=tx.objectStore('attempts').getAll();
+    attempts.onsuccess=()=>{
+      const next=change(fishBalance(attempts.result,reward),reward);
+      if(!next)return;
+      rewards.put(forOwner('rewards',next));
+      updated=true;
+    };
+  };
+  return done(tx).then(()=>updated)
+}
+
 const DB={
   open(){return new Promise((ok,no)=>{const r=indexedDB.open('cuoti',SCHEMA);
     r.onupgradeneeded=e=>{
@@ -88,11 +124,29 @@ const DB={
     r.onsuccess=()=>{conn=r.result;conn.onversionchange=()=>conn.close();ok()};r.onerror=()=>no(r.error)})},
   async get(store,id){return forOwner(store,await req(conn.transaction(store).objectStore(store).get(id)))},
   async all(store){return (await req(conn.transaction(store).objectStore(store).getAll())).map(row=>forOwner(store,row))},
+  async practiceResults(){
+    const tx=conn.transaction(['attempts','rewards']);
+    const [attempts,saved]=await Promise.all([req(tx.objectStore('attempts').getAll()),req(tx.objectStore('rewards').get('fish'))]);
+    const reward={...DEFAULT_REWARD,...saved};
+    return {attempts:attempts.map(row=>forOwner('attempts',row)),balance:fishBalance(attempts,reward),affection:reward.affection};
+  },
   recordPracticeAttempt(attempt){
-    const row=forOwner('attempts',attempt),tx=conn.transaction('attempts','readwrite'),store=tx.objectStore('attempts');
+    const row=forOwner('attempts',attempt),tx=conn.transaction(['attempts','rewards'],'readwrite'),store=tx.objectStore('attempts');
+    let recorded=false;
     const previous=store.get(row.id);
-    previous.onsuccess=()=>{if(!previous.result)store.add(row)};
-    return done(tx)
+    previous.onsuccess=()=>{
+      if(previous.result)return;
+      const reward=tx.objectStore('rewards').get('fish');
+      reward.onsuccess=()=>{store.add({...row,fishPeriod:reward.result?.period??0});recorded=true};
+    };
+    return done(tx).then(()=>recorded)
+  },
+  clearNegativeFish(){
+    // 清零只开启新的结算期，保留好感度和历史作答。
+    return updateFishReward((balance,reward)=>balance<0?{...reward,period:reward.period+1,spent:0}:null)
+  },
+  feedCat(){
+    return updateFishReward((balance,reward)=>balance>0?{...reward,spent:reward.spent+1,affection:reward.affection+5}:null)
   },
   deletePracticeError(id){
     const tx=conn.transaction('attempts','readwrite'),store=tx.objectStore('attempts'),request=store.get(id);

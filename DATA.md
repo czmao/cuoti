@@ -1,4 +1,4 @@
-# 数据结构（版本 5）
+# 数据结构（版本 6）
 
 IndexedDB 数据库名 `cuoti`。时间为 ISO 字符串。
 
@@ -15,6 +15,7 @@ IndexedDB 数据库名 `cuoti`。时间为 ISO 字符串。
 - attempts 作答结果：id(practiceId_itemId), practiceId, itemId, subject, point, correct, createdAt
   - 同一道题再次做错时记一条：questionId, correct=false（不新增原题）
   - 已提交的练习结果保持原记录。练习错题历史显示做错时对应的题目和参考答案，删除会移除这次作答结果，重新计算原题的掌握状态。
+  - 练习结果的 `fishPeriod` 对应小鱼干结算期，旧记录默认为第 0 期。
 
 ## 分析层（可删除、可用新模型重做）
 - analyses：id(同原题 id), subject, category(按题目内容分的大类), point(具体知识点), tags(内容标签), level(原题分级), starred(原题星标), correctAnswer, by(ai|user), model, updatedAt
@@ -28,7 +29,8 @@ IndexedDB 数据库名 `cuoti`。时间为 ISO 字符串。
 
 ## GitHub 备份
 
-- 备份包括帐号资料、原题、作答结果、分析、练习和分类。JSONL 第一行含帐号资料和版本信息，之后每行是 `{store, value}`。
+- `rewards` 保存小鱼干和好感度 `{id: 'fish', period, spent, affection}`。本期练习做对加 1、做错扣 1。每喂一次猫，`spent` 加 1，`affection` 加 5。余额为负时清零会开启新的一期，保留好感度和历史作答。
+- 备份包括帐号资料、原题、作答结果、分析、练习、分类、小鱼干和好感度。JSONL 第一行含帐号资料和版本信息，之后每行是 `{store, value}`。
 - 明文备份写到公开仓库 `czmao/cuoti` 的 `cuoti-backup` 分支下的 `backups/admin.jsonl`。恢复前会确认是否覆盖本地数据和帐号资料。
 - 写入需要仅授权 `czmao/cuoti`、拥有 `Contents: Read and write` 权限的细粒度 GitHub 令牌。读取公开备份无需令牌。AI Key 和 GitHub 令牌各自保存在浏览器，可分别清除。备份不含凭据或照片。
 

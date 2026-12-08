@@ -6,14 +6,14 @@ const PROVIDERS={
   'https://api.moonshot.cn/v1':'Kimi',
   'https://open.bigmodel.cn/api/paas/v4':'智谱'
 };
-let draft=null,scanning=false,tab='book',profileReturn='book',subj='math',S={mistakes:[],practices:[],attempts:[],analyses:[],profile:DEFAULT_PROFILE};
+let draft=null,scanning=false,tab='book',profileReturn='book',subj='math',fishFeedback='',feedingCat=false,S={mistakes:[],practices:[],attempts:[],analyses:[],profile:DEFAULT_PROFILE,fish:0,affection:0};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cleanTags=values=>[...new Set((Array.isArray(values)?values:[]).filter(v=>typeof v==='string').map(v=>v.trim()).filter(v=>v&&v!=='星标'))];
 const topicKey=(s,p)=>s+'\0'+p;
 // 界面用的 mistakes 是“原题 + 分析”的临时组合，不单独存储
 async function reload(){
-  const [questions,analyses,practices,rawAttempts,taxonomy,profile]=await Promise.all([DB.all('questions'),DB.all('analyses'),DB.all('practices'),DB.all('attempts'),DB.all('taxonomy'),DB.get('profiles',OWNER_ACCOUNT)]);
+  const [questions,analyses,practices,{attempts:rawAttempts,balance:fish,affection},taxonomy,profile]=await Promise.all([DB.all('questions'),DB.all('analyses'),DB.all('practices'),DB.practiceResults(),DB.all('taxonomy'),DB.get('profiles',OWNER_ACCOUNT)]);
   const tax=Object.fromEntries(taxonomy.map(t=>[t.id,t])),name=(s,p)=>tax[s]?.alias?.[p]||p;
   const attempts=rawAttempts.map(a=>({...a,point:name(a.subject,a.point)}));
   const by=new Map(analyses.map(a=>[a.id,a])),categories=new Map();
@@ -22,7 +22,7 @@ async function reload(){
     if(!q.deletedAt&&point&&a.category&&!categories.has(topicKey(subject,point)))categories.set(topicKey(subject,point),a.category);
     return {id:q.id,subject,question:q.text,wrongAnswer:q.studentAnswer,correctAnswer:a.correctAnswer||'',point,tags:cleanTags(a.tags),level:mistakeLevel(a.level),starred:!!a.starred,createdAt:q.createdAt,deletedAt:q.deletedAt};
   });
-  S={tax,analyses,practices,attempts,profile,categories,mistakes};
+  S={tax,analyses,practices,attempts,profile,categories,mistakes,fish,affection};
 }
 const analysis=(id,o)=>({id,subject:'math',point:'',correctAnswer:'',by:'user',model:'',...S.analyses.find(a=>a.id===id),...o,updatedAt:new Date().toISOString()});
 const pointName=(s,p)=>S.tax[s]?.alias?.[p]||p;
@@ -51,8 +51,25 @@ const practiceErrors=()=>S.attempts.filter(a=>a.subject===subj&&a.practiceId&&a.
 async function record(itemId,correct){
   const p=latest(),x=p?.items.find(x=>x.id===itemId);
   if(!x)throw new Error('这道练习题已不在当前练习中');
-  await DB.recordPracticeAttempt({id:p.id+'_'+x.id,practiceId:p.id,itemId,subject:p.subject,point:x.point,correct,createdAt:new Date().toISOString()});
+  const recorded=await DB.recordPracticeAttempt({id:p.id+'_'+x.id,practiceId:p.id,itemId,subject:p.subject,point:x.point,correct,createdAt:new Date().toISOString()});
+  if(recorded)fishFeedback=correct?'答对啦，小鱼干 +1！':'小鱼干 −1，下题再试。';
   await reload()
+}
+
+async function feedCat(){
+  if(feedingCat)return;
+  feedingCat=true;
+  const focused=document.activeElement===$('fishTreat');
+  try{
+    const fed=await DB.feedCat();
+    await reload();
+    if(tab!=='practice')return;
+    fishFeedback=fed?'小猫吃到鱼干了，好感度 +5！':'小鱼干还不够。';
+    render();
+    if(focused&&!$('fishTreat').disabled)$('fishTreat').focus({preventScroll:true});
+    if(fed){$('petTarget').closest('.pet-panel').scrollIntoView({block:'nearest'});playPetFeeding()}
+  }catch(error){alert(error.message)}
+  finally{feedingCat=false}
 }
 
 const picker=()=>`<div class="row subject-picker" aria-label="科目">${Object.entries(SUBJECTS).map(([k,v])=>`<button class="${k===subj?'p':''}" aria-pressed="${k===subj}" data-a="subj" data-v="${k}">${v.name}</button>`).join('')}</div>`;
@@ -105,7 +122,14 @@ practice(){
   const marked=new Map(S.attempts.filter(a=>a.practiceId===p?.id&&a.itemId).map(a=>[a.itemId,a.correct]));
   const visible=p?.items.filter(x=>marked.has(x.id)||!progress.get(pointName(subj,x.point))?.mastered)||[];
   const action=list.length?`<button class="p" data-a="gen">${p?'换一组新题':'出练习题'}</button>`:`<p class="sub">${mine().length?'这一科的错题知识点都已掌握。':'这一科还没有错题。'}</p>`;
-  return picker()+`<div class="card"><h3>针对薄弱点出练习</h3><div class="row practice-actions">${action}<button data-a="openPracticeHistory">练习错题历史（${practiceErrors().length}）</button></div><div class="sub">做完对照参考答案，记录对错。</div></div>`+
+  return picker()+`<div class="card practice-dashboard"><div><h3>针对薄弱点出练习</h3>
+    <div class="row practice-actions">${action}<button data-a="openPracticeHistory">练习错题历史（${practiceErrors().length}）</button></div><div class="sub">做完对照参考答案，记录对错。</div><p class="fish-feedback" role="status">${esc(fishFeedback)}</p></div>
+    <aside class="pet-panel" aria-label="小黑猫">
+      <div class="pet-affection"><span aria-hidden="true">♥</span> <output id="affection" aria-label="好感度">${S.affection}</output></div>
+      <div class="pet-target" id="petTarget"><div class="pet-head" role="img" aria-label="小黑猫"></div><span class="pet-heart" aria-hidden="true">♥ +5</span></div>
+      <div class="fish-reward"><button class="fish-treat" type="button" id="fishTreat" aria-label="喂小猫一条小鱼干" ${S.fish<=0?'disabled':''}>🐟</button><span>小鱼干</span><output class="${S.fish<0?'fish-negative':''}" id="fishBalance" aria-label="小鱼干余额">${S.fish}</output>${S.fish<0?'<button data-a="clearFish" aria-label="清零小鱼干">清零</button>':''}</div>
+      <div class="sub pet-hint">拖一条小鱼干给小猫，或直接点鱼干。</div><span class="fish-ghost" id="fishGhost" aria-hidden="true" hidden>🐟</span>
+    </aside></div>`+
     visible.map((x,i)=>`<div class="card"><div class="sub">第 ${i+1} 题</div><div class="pre">${esc(x.question)}</div><details><summary>参考答案</summary><div class="pre">${esc(x.answer)}</div></details>${marked.has(x.id)?
     `<p class="practice-result">${marked.get(x.id)?'已记录：做对了':'已记录：做错了'}</p>`:
     `<div class="row"><button data-a="right" data-v="${esc(x.id)}">做对了</button><button data-a="wrong" data-v="${esc(x.id)}">做错了</button></div>`}</div>`).join('');
@@ -131,7 +155,12 @@ set(){const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c
   <p id="backupStatus" class="sub" role="status">恢复会覆盖当前浏览器的错题数据和帐号资料。</p></div></div>`}
 };
 function renderIdentity(){const p=S.profile;$('identity').innerHTML=`<button class="identity-button" type="button" data-a="openProfile" aria-label="编辑主帐号资料"><span class="avatar" aria-hidden="true">${esc(p.avatar)}</span><span class="identity-name">${esc(p.nickname)}</span></button>`}
-function render(){const activeTab=tab==='practiceHistory'?'practice':tab;$('nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button class="${k===activeTab?'on':''}" data-a="tab" data-v="${k}">${v}</button>`).join('');renderIdentity();$('main').innerHTML=views[tab]()}
+function render(){
+  const activeTab=tab==='practiceHistory'?'practice':tab;
+  $('nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button class="${k===activeTab?'on':''}" data-a="tab" data-v="${k}">${v}</button>`).join('');
+  renderIdentity();$('main').innerHTML=views[tab]();
+  if(tab==='practice')bindFishDrag(feedCat);
+}
 
 function updateModelField(){
   const base=$('base').value.trim(),model=$('model'),fixed=AI.isDeepSeek(base);
@@ -149,9 +178,14 @@ const acts={
 tab:v=>{tab=v},subj:v=>{subj=v},
 openPracticeHistory:()=>{tab='practiceHistory';scrollTo(0,0)},
 closePracticeHistory:()=>{tab='practice';scrollTo(0,0)},
+async clearFish(){
+  const cleared=await DB.clearNegativeFish();
+  fishFeedback=cleared?'小鱼干已清零，重新出发！':'';
+  await reload()
+},
 async deletePracticeError(id){
   if(!confirm('删除这次练习错题记录？'))return false;
-  await DB.deletePracticeError(id);await reload()
+  await DB.deletePracticeError(id);fishFeedback='';await reload()
 },
 openProfile:()=>{if(tab==='profile')return false;profileReturn=tab;tab='profile'},
 closeProfile:()=>{tab=profileReturn},
@@ -199,7 +233,7 @@ async gen(){
     alert('这次没有生成符合待练习知识点的题目');
     return
   }
-  await DB.put({analyses:updates,practices:[{id:uid(),subject:s,createdAt:new Date().toISOString(),model,mistakeIds:list.map(m=>m.id),items:kept.slice(0,5)}]});await reload()
+  await DB.put({analyses:updates,practices:[{id:uid(),subject:s,createdAt:new Date().toISOString(),model,mistakeIds:list.map(m=>m.id),items:kept.slice(0,5)}]});fishFeedback='';await reload()
 },
 async tidy(){const s=subj,points=[...new Set([...knownPoints()[s],...S.attempts.filter(a=>a.subject===s&&a.point).map(a=>a.point)])];
   if(!points.length)throw new Error('还没有可整理的知识点');
@@ -225,7 +259,7 @@ async backupToGitHub(){const status=$('backupStatus');
 async restoreFromGitHub(){const status=$('backupStatus');
   const backup=await GitBackup.load();
   if(!confirm('用主帐号的 GitHub 备份覆盖当前浏览器的错题数据和帐号资料？'))return false;
-  await DB.restore(backup);draft=null;await reload();
+  await DB.restore(backup);draft=null;fishFeedback='';await reload();
   renderIdentity();status.textContent='已从 GitHub 恢复';return false}
 };
 
