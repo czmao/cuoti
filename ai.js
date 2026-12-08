@@ -31,18 +31,18 @@ const AI={
   },
   async chat(prompt,images=[]){
     const {base,model,key}=AI.config;
-    if(!base||!model||!key)throw new Error('请先到“设置”里填写 AI 接口');
+    if(!base||!model||!key)throw new Error('请在设置中填写接口地址、模型和 API Key');
     const content=images.length?[{type:'text',text:prompt},...images.map(url=>({type:'image_url',image_url:{url}}))]:prompt;
     const r=await fetch(base.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
       body:JSON.stringify({model,messages:[{role:'system',content:'你是耐心的小升初辅导老师。语言简单，面向六年级学生。严格按要求的格式回答。'},{role:'user',content}]})});
     if(!r.ok)throw new Error('接口返回 '+r.status+'：'+(await r.text()).slice(0,200));
     return (await r.json()).choices[0].message.content;
   },
-  parse(text){try{return JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1))}catch(e){throw new Error('AI 返回的格式不对，请再试一次')}},
+  parse(text){try{return JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1))}catch(e){throw new Error('结果格式有误，请重试')}},
   async readPhoto(image,known){
     const guide=Object.entries(SUBJECTS).map(([k,v])=>`${k}=${v.name}（大类从 ${v.categories.join('、')} 中选；知识点${v.point}；已有知识点：${known[k].join('、')||'暂无'}）`).join('\n');
     const r=AI.parse(await AI.chat(`这是学生的试卷或作业照片，可能混有多个科目。逐题识别，不要合并。科目代码：\n${guide}\n其他科目用 other。原图不会随题保存。每道题的 question 要能单独读懂，抄完整题干、选项和必要的阅读材料，并用文字描述作答所需的图形、表格数据和标注。看不清的地方写[看不清]，不要猜。按题目内容填大类 category、具体知识点 point，以及 1 至 3 个简短标签 tags，供以后分析题型或考查能力。同一知识点尽量沿用已有名称。wrong 表示批改痕迹：打叉或扣分为 true，打勾为 false，没有批改为 null。wrongAnswer 只填照片上学生写的答案。\n只返回 JSON：{"questions":[{"subject":"math","question":"","wrongAnswer":"","correctAnswer":"","category":"图形与几何","point":"三角形面积","tags":["面积计算"],"wrong":true}]}`,[image]));
-    if(!Array.isArray(r.questions)||!r.questions.length)throw new Error('没有识别到题目，请拍清楚一些再试');
+    if(!Array.isArray(r.questions)||!r.questions.length)throw new Error('未识别到题目，请换一张清晰照片');
     const str=v=>String(v??'').trim();
     return r.questions.map(q=>({subject:SUBJECTS.hasOwnProperty(q.subject)?q.subject:'',question:str(q.question),wrongAnswer:str(q.wrongAnswer),correctAnswer:str(q.correctAnswer),category:str(q.category),point:str(q.point),tags:Array.isArray(q.tags)?q.tags:[],keep:q.wrong!==false&&SUBJECTS.hasOwnProperty(q.subject)}));
   },
@@ -59,7 +59,7 @@ const AI={
     const data=mistakes.map((m,i)=>({序号:i+1,知识点:m.point,题目:m.question}));
     const text=await AI.chat(`按${subject.name}错题的复习需要出 0 至 5 道同类型练习。只需要一两道时就出一两道，不用凑满；没有适合的题时返回 items:[]。难度适合小升初，只用纯文字能表达的题。本科出题要求：${subject.rule}。知识点划分方式：${subject.point}。优先考查：${focus.join('、')||'由你从错题判断'}。已掌握、不要出题的知识点：${mastered.join('、')||'暂无'}。给没有知识点的原错题标注知识点。同一知识点必须沿用已有名称：${known.join('、')||'暂无'}。每道练习的 point 必须与某道原错题已有或新标注的知识点完全一致。原错题：${JSON.stringify(data)}\n这是出题阶段。q 只写完整题面（包括必要材料和选项），不要写答案、解题过程、解析、提示，也不要标注正确选项。只返回 JSON：{"items":[{"q":"纯题面","point":"知识点"}],"tags":[{"n":错题序号,"point":"知识点"}]}`);
     const r=AI.parse(text);
-    if(!Array.isArray(r?.items))throw new Error('AI 返回的题目格式不对，请再试一次');
+    if(!Array.isArray(r?.items))throw new Error('题目格式有误，请重试');
     const items=r.items.filter(Boolean).map(x=>({id:uid(),question:promptOnly(x.q),point:String(x.point??'').trim()})).filter(x=>x.question);
     const tagged=(Array.isArray(r.tags)?r.tags:[]).filter(Boolean).map(t=>({m:mistakes[t.n-1],point:String(t.point??'').trim()})).filter(t=>t.m&&t.point&&!t.m.point);
     return {items,tagged:tagged.map(t=>({id:t.m.id,point:t.point}))};
