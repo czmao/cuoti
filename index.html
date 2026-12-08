@@ -40,7 +40,7 @@ header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(
 .topbar-actions{display:flex;align-items:center;gap:6px;min-width:0}
 .settings-button{display:grid;place-items:center;flex:none;width:44px;padding:0;color:var(--sub)}
 .settings-button[hidden]{display:none}
-.settings-button[aria-pressed=true]{color:var(--ac);background:var(--ac-soft);border-color:#cbd9fb}
+.settings-back{flex:none;white-space:nowrap}
 #identity{min-width:0}
 .identity-button{display:flex;align-items:center;gap:8px;max-width:100%;min-width:44px;padding:4px 8px;font-size:14px;font-weight:600;cursor:pointer}
 .identity-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -94,7 +94,7 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .pet-dock{position:fixed;top:var(--header-space);right:max(var(--gutter),env(safe-area-inset-right,0px));z-index:2;display:grid;grid-template-columns:66px auto;align-items:center;gap:8px;padding:6px 9px 6px 6px;border:1px solid #f3e6d0;border-radius:17px;background:#fffcf6;box-shadow:0 4px 14px #51402221;pointer-events:none}
 .pet-dock:empty{display:none}
 .pet-handle,.pet-dock button:not(:disabled){pointer-events:auto}
-.pet-handle{border-radius:12px;cursor:grab;touch-action:none;user-select:none}
+.pet-handle{border-radius:12px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 .pet-handle:active{cursor:grabbing}
 .pet-handle:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 .pet-stats{display:grid;grid-template-columns:minmax(2ch,max-content) 30px;grid-template-rows:minmax(24px,auto) minmax(40px,auto);align-items:center;column-gap:6px}
@@ -226,10 +226,11 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 <header><div class="topbar">
   <nav id="nav" class="segmented" aria-label="主导航"></nav>
   <div class="topbar-actions">
-    <button type="button" class="settings-button" id="settingsToggle" data-a="tab" data-v="set" title="设置" aria-label="设置" aria-pressed="false">
+    <button type="button" class="settings-button" id="settingsToggle" data-a="tab" data-v="set" title="设置" aria-label="设置">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M9.7 3h4.6l.5 2.4 1.4.8 2.3-.8 2.3 4-1.8 1.6v1.8l1.8 1.6-2.3 4-2.3-.8-1.4.8-.5 2.4H9.7l-.5-2.4-1.4-.8-2.3.8-2.3-4L5 12.8V11L3.2 9.4l2.3-4 2.3.8 1.4-.8.5-2.4Z"/><circle cx="12" cy="12" r="3"/></svg>
     </button>
     <div id="identity"></div>
+    <button type="button" class="settings-back" id="settingsBack" data-a="closeSettings" hidden>返回</button>
   </div>
 </div></header>
 <main id="main"></main>

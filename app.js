@@ -24,6 +24,7 @@ function fishCookie(highlight){
 const FISH_COOKIE_REST=fishCookie(false);
 const FISH_COOKIE=FISH_COOKIE_REST+fishCookie(true);
 let draft=null,scanning=false,tab='book',profileReturn='book',profileAvatarDraft=DEFAULT_PROFILE.avatar,subj='math',fishFeedback='',feedingCat=false,petAnimationTimer;
+let settingsReturn={tab:'book',scroll:0};
 let revealedPractice='',openProcesses=new Set();
 let S={mistakes:[],practices:[],attempts:[],analyses:[],tax:{},profile:DEFAULT_PROFILE,fish:0,affection:0};
 const $=id=>document.getElementById(id);
@@ -262,8 +263,8 @@ function renderPet(){
 function render(){
   const activeTab=tab==='practiceHistory'?'practice':tab;
   $('nav').innerHTML=PRACTICE_DEMO?'<span class="demo-nav">练习演示</span>':Object.entries(TABS).map(([k,v])=>`<button class="${k===activeTab?'on':''}" data-a="tab" data-v="${k}" ${k===activeTab?'aria-current="page"':''}>${v}</button>`).join('');
-  $('settingsToggle').hidden=PRACTICE_DEMO;
-  $('settingsToggle').setAttribute('aria-pressed',String(tab==='set'));
+  $('settingsToggle').hidden=PRACTICE_DEMO||tab==='set';
+  $('settingsBack').hidden=tab!=='set';
   renderIdentity();$('main').innerHTML=views[tab]();renderPet();
 }
 
@@ -290,7 +291,19 @@ function photoPreview(image){
 
 // 返回 false 表示不需要重画界面
 const acts={
-tab:v=>{tab=v},subj:v=>{subj=v},
+tab(v){
+  if(v!=='set'){tab=v;return}
+  settingsReturn={tab,scroll:scrollY};
+  tab='set';render();scrollTo(0,0);
+  $('settingsBack').focus({preventScroll:true});
+  return false;
+},
+closeSettings(){
+  tab=settingsReturn.tab;render();scrollTo(0,settingsReturn.scroll);
+  $('settingsToggle').focus({preventScroll:true});
+  return false;
+},
+subj:v=>{subj=v},
 async showPracticeAnswers(){
   const p=latest();
   if(!p)return false;
