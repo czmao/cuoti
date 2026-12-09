@@ -163,7 +163,15 @@ async function feedCat(){
 
 const picker=()=>`<div class="segmented subject-picker" role="group" aria-label="科目">${Object.entries(SUBJECTS).map(([k,v])=>`<button class="${k===subj?'on':''}" aria-pressed="${k===subj}" data-a="subj" data-v="${k}">${v.name}</button>`).join('')}</div>`;
 const field=(id,label,v,readOnly=false)=>`<label>${label}<input id="${id}" value="${esc(v)}" ${readOnly?'readonly':''}></label>`;
-const levels=value=>Object.entries(MISTAKE_LEVELS).map(([key,name])=>`<option value="${key}" ${key===mistakeLevel(value)?'selected':''}>${name}</option>`).join('');
+function levelPicker(name,value,questionId){
+  const selected=mistakeLevel(value),field=questionId===undefined?'data-k="level"':`data-level="${esc(questionId)}"`;
+  return `<div class="level-picker" role="radiogroup" aria-label="复习优先级" ${PRACTICE_DEMO?'inert':''}>
+    ${['low','normal','high'].map(level=>`<label class="level-choice">
+      <input type="radio" id="${esc(name)}-${level}" name="${esc(name)}" value="${level}" ${field} aria-label="${MISTAKE_LEVELS[level]}" ${level===selected?'checked':''}>
+      <span aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4.3 10.5 3.6 4.2a1 1 0 0 1 1.6-.9l4 3.1a13 13 0 0 1 5.6 0l4-3.1a1 1 0 0 1 1.6.9l-.7 6.3a7 7 0 0 1 2 4.8c0 3.9-4.3 6.3-9.7 6.3s-9.7-2.4-9.7-6.3a7 7 0 0 1 2-4.8Z"/></svg></span>
+    </label>`).join('')}
+  </div>`;
+}
 function avatarContent(avatar){
   if(avatar===DEFAULT_PROFILE.avatar)return '<span class="avatar-cat"></span>';
   if(isAvatarImage(avatar))return `<img src="${esc(avatar)}" alt="">`;
@@ -178,16 +186,38 @@ function questionDiagrams(diagrams=[],draftIndex){
 }
 function questionPitfall(value){
   const text=typeof value==='string'?value.trim():'';
-  return text?`<details class="question-pitfall"><summary>易错点</summary><div class="pre">${esc(text)}</div></details>`:'';
+  return text?`<p class="pre question-pitfall"><strong>易错点</strong>${esc(text)}</p>`:'';
 }
-const item=m=>`<div class="card"><div class="pre">${esc(m.question)}</div>
-${questionDiagrams(m.diagrams)}
-${m.tags.length?`<ul class="topic-tags" aria-label="题目标签">${m.tags.map(tag=>`<li>${esc(tag)}</li>`).join('')}</ul>`:''}
-${questionPitfall(m.pitfall)}
-<div class="row card-actions"><label class="row level-control">分级<select data-level="${esc(m.id)}">${levels(m.level)}</select></label><button class="star-button" aria-pressed="${m.starred}" data-a="star" data-v="${esc(m.id)}">${m.starred?'★ 已标星':'☆ 标星'}</button><button data-a="del" data-v="${esc(m.id)}">删除</button></div></div>`;
+function mistakeStatus(progress){
+  if(!progress?.practiced)return '';
+  const {mastered}=progress;
+  const icon=mastered?'m5 12 4 4L19 6':'M20 7v5h-5M4 17v-5h5m11 0A8 8 0 0 0 6.3 6.3L4 9m0 3a8 8 0 0 0 13.7 5.7L20 15';
+  return `<span class="mistake-status ${mastered?'pass':'retry'}" role="img" aria-label="${mastered?'已掌握':'还需练习'}">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icon}"/></svg>${mastered?'PASS':'RETRY'}
+  </span>`;
+}
+const item=(m,progress)=>`<div class="card mistake-card">
+<div class="mistake-card-heading">
+  ${levelPicker('level-'+m.id,m.level,m.id)}
+  <div class="mistake-card-status">
+    ${mistakeStatus(progress)}
+    <button type="button" class="mistake-icon-button star-button" aria-label="标星" aria-pressed="${m.starred}" title="${m.starred?'取消标星':'标星'}" data-a="star" data-v="${esc(m.id)}" ${PRACTICE_DEMO?'inert':''}>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.5 6.3-.9L12 3Z"/></svg>
+    </button>
+  </div>
+</div>
+<div class="mistake-card-body">
+  <div class="pre">${esc(m.question)}</div>
+  ${questionDiagrams(m.diagrams)}
+  ${m.tags.length?`<ul class="topic-tags" aria-label="题目标签">${m.tags.map(tag=>`<li>${esc(tag)}</li>`).join('')}</ul>`:''}
+  ${questionPitfall(m.pitfall)}
+  <button type="button" class="mistake-icon-button" aria-label="删除错题" title="删除错题" data-a="del" data-v="${esc(m.id)}" ${PRACTICE_DEMO?'inert':''}>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>
+  </button>
+</div></div>`;
 
 function mistakeGroups(mistakes){
-  const progress=pointProgress(subj,S.mistakes,S.attempts),groups=new Map(),target=SUBJECTS[subj].mastered;
+  const progress=pointProgress(subj,S.mistakes,S.attempts),groups=new Map();
   for(const m of mistakes){
     const name=category(subj,m.point)||'待分类';
     if(!groups.has(name))groups.set(name,new Map());
@@ -196,9 +226,21 @@ function mistakeGroups(mistakes){
     topics.get(m.point).push(m);
   }
   return [...groups].sort(([a],[b])=>a.localeCompare(b,'zh')).map(([name,topics])=>`<section class="mistake-category"><h3>${esc(name)}</h3>${[...topics].map(([point,items])=>{
-    const p=progress.get(point),status=p?.mastered?'已掌握':p?.practiced?`练习中 · 连对 ${p.streak}/${target}`:'待练习';
-    return `<section class="mistake-group"><div class="row group-heading"><h4>${esc(point||'知识点待标注')}</h4><span class="group-status ${p?.mastered?'mastered':''}">${status}</span></div>${items.sort(sortByLevel).map(item).join('')}</section>`;
+    const status=progress.get(point);
+    return `<section class="mistake-group"><div class="row group-heading"><h4>${esc(point||'知识点待标注')}</h4></div>${items.sort(sortByLevel).map(m=>item(m,status)).join('')}</section>`;
   }).join('')}</section>`).join('');
+}
+
+function demoMistakeStatuses(){
+  const examples=[
+    {question:'一根彩带长 2.4 米，平均剪成 6 段。每段长多少米？',level:'low'},
+    {question:'一个正方形的周长是 36 厘米，它的面积是多少平方厘米？',level:'high',status:{practiced:true,mastered:true}},
+    {question:'一个圆环的外径是 12 厘米，内径是 8 厘米。这个圆环的面积是多少？',level:'normal',status:{practiced:true,mastered:false}}
+  ];
+  return `<section class="mistake-status-demo" aria-labelledby="statusDemoTitle">
+    <h2 id="statusDemoTitle" class="view-heading">错题状态示例</h2>
+    ${examples.map(({status,...m},index)=>item({id:'status-demo-'+index,tags:[],starred:false,...m},status)).join('')}
+  </section>`;
 }
 
 const reviewText=value=>value.trim()||'题干待核对';
@@ -212,10 +254,11 @@ function reviewCard(q,i){return `<article class="card" data-n="${i}">
   ${questionPitfall(q.pitfall)}
   <details class="review-details"><summary>核对详情</summary>
     <label>科目<select data-k="subject"><option value="">其他科目（暂未开通）</option>${Object.entries(SUBJECTS).map(([k,v])=>`<option value="${k}" ${k===q.subject?'selected':''}>${v.name}</option>`).join('')}</select></label>
-    <div class="review-fields"><label>大类<input data-k="category" value="${esc(q.category)}"></label><label>分级<select data-k="level">${levels(q.level)}</select></label></div>
+    <label>大类<input data-k="category" value="${esc(q.category)}"></label>
     <label>题目<textarea data-k="question">${esc(q.question)}</textarea></label>
     ${questionDiagrams(q.diagrams,i)}
     <div class="review-fields"><label>知识点<input data-k="point" value="${esc(q.point)}"></label><label>标签（用逗号分开）<input data-k="tagText" value="${esc(q.tagText)}"></label></div>
+    ${levelPicker('draft-level-'+i,q.level)}
   </details></article>`}
 
 function review(){return `<div class="review-layout">
@@ -270,7 +313,7 @@ practice(){
     <div class="row question-heading"><h3 id="practiceAnswersTitle">答案</h3><button data-a="hidePracticeAnswers">收起答案</button></div>
     <dl class="answer-list">${visible.map(({item,number})=>`<div><dt>${number}.</dt><dd>${esc(savedPracticeAnswer(item))}</dd></div>`).join('')}</dl></section>`:
     '<div class="row practice-reveal"><button class="p" data-a="showPracticeAnswers">看答案</button></div>'):'';
-  return controls+questions+answers;
+  return (PRACTICE_DEMO?demoMistakeStatuses():controls)+questions+answers;
 },
 practiceHistory(){
   const errors=practiceErrors(),practices=new Map(S.practices.filter(p=>p.subject===subj).map(p=>[p.id,p]));
@@ -478,14 +521,20 @@ async del(v){if(!confirm('删除这道错题？'))return false;
 async star(v){const m=find(v);
   await DB.put({analyses:[{id:v,starred:!m.starred,updatedAt:new Date().toISOString()}]});await reload()},
 async gen(){
-  const s=subj,{list,focus,progress}=practicePlan(s,S.mistakes,S.attempts),model=AI.config.model;
+  const s=subj,{list,progress,limit}=practicePlan(s,S.mistakes,S.attempts),model=AI.config.model;
   if(!list.length)throw new Error('这一科暂时没有待练习的错题');
-  const mastered=[...progress].filter(([,p])=>p.mastered).map(([point])=>point);
-  const {items,tagged}=await AI.makePractice(SUBJECTS[s],list,focus,knownPoints()[s],mastered);
+  const needsTags=list.some(m=>!m.point);
+  const known=needsTags?knownPoints()[s]:[];
+  const mastered=needsTags?[...progress].filter(([,p])=>p.mastered).map(([point])=>point):[];
+  const {items,tagged}=await AI.makePractice(SUBJECTS[s],list,limit,known,mastered);
   const taggedPoints=new Map(tagged.map(t=>[t.id,pointName(s,t.point)]));
-  const allowed=new Set([...list.map(m=>m.point),...taggedPoints.values()].filter(Boolean));
+  const points=[...new Set(list.map(m=>m.point||taggedPoints.get(m.id)).filter(Boolean))];
+  const order=new Map(points.map((point,index)=>[point,index]));
   const activeProgress=pointProgress(s,S.mistakes,S.attempts);
-  const kept=items.map(x=>({...x,point:pointName(s,x.point)})).filter(x=>x.question&&allowed.has(x.point)&&!activeProgress.get(x.point)?.mastered);
+  const kept=items.map(x=>({...x,point:pointName(s,x.point)}))
+    .filter(x=>x.question&&order.has(x.point)&&!activeProgress.get(x.point)?.mastered)
+    .sort((a,b)=>order.get(a.point)-order.get(b.point))
+    .slice(0,limit);
   const updates=[...taggedPoints].map(([id,point])=>({id,point,by:'ai',model,updatedAt:new Date().toISOString()}));
   if(!kept.length){
     if(updates.length)await DB.put({analyses:updates});
@@ -493,7 +542,7 @@ async gen(){
     alert('这次没有合适的新练习题');
     return
   }
-  await DB.put({analyses:updates,practices:[{id:uid(),subject:s,createdAt:new Date().toISOString(),model,mistakeIds:list.map(m=>m.id),items:kept.slice(0,5)}]});fishFeedback='';revealedPractice='';openProcesses.clear();await reload()
+  await DB.put({analyses:updates,practices:[{id:uid(),subject:s,createdAt:new Date().toISOString(),model,mistakeIds:list.map(m=>m.id),items:kept}]});fishFeedback='';revealedPractice='';openProcesses.clear();await reload()
 },
 async tidy(){const s=subj,points=[...new Set([...knownPoints()[s],...S.attempts.filter(a=>a.subject===s&&a.point).map(a=>a.point)])];
   if(!points.length)throw new Error('还没有可整理的知识点');
@@ -581,7 +630,13 @@ document.addEventListener('change',async e=>{const t=e.target;
     return;
   }
   if(t.dataset.level){
-    try{await DB.put({analyses:[{id:t.dataset.level,level:mistakeLevel(t.value),updatedAt:new Date().toISOString()}]});await reload();render()}catch(x){alert(x.message)}
+    try{
+      await DB.put({analyses:[{id:t.dataset.level,level:mistakeLevel(t.value),updatedAt:new Date().toISOString()}]});
+      await reload();
+      const focused=t===document.activeElement;
+      render();
+      if(focused)$(t.id)?.focus();
+    }catch(x){alert(x.message)}
   }
 });
 

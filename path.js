@@ -27,7 +27,8 @@ function practicePlan(subject,mistakes,attempts){
   const progress=pointProgress(subject,mistakes,attempts);
   const eligible=mistakes.filter(m=>m.subject===subject&&!m.deletedAt&&!progress.get(m.point)?.mastered);
   const score=m=>{const p=progress.get(m.point);return p?p.wrong/(1+p.streak):0};
-  const list=eligible.sort((a,b)=>sortByLevel(a,b)||score(b)-score(a)||b.createdAt.localeCompare(a.createdAt)).slice(0,20);
-  const focus=[...new Set(list.map(m=>m.point).filter(Boolean))].slice(0,3);
-  return {list,focus,progress};
+  const list=eligible.sort((a,b)=>
+    String(b.createdAt??'').localeCompare(String(a.createdAt??''))||sortByLevel(a,b)||score(b)-score(a)
+  ).slice(0,8);
+  return {list,progress,limit:Math.min(5,list.length)};
 }

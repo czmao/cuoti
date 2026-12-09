@@ -121,6 +121,32 @@ function updateFishReward(change){
   return done(tx).then(()=>updated)
 }
 
+function promotePracticeMistakes(tx,attempt){
+  const taxonomy=tx.objectStore('taxonomy').get(attempt.subject);
+  taxonomy.onsuccess=()=>{
+    const alias=taxonomy.result?.alias??{};
+    const name=point=>alias[point]||point;
+    const point=name(attempt.point);
+    const samePoint=row=>row.subject===attempt.subject&&row.point&&name(row.point)===point;
+    const history=tx.objectStore('attempts').getAll();
+    history.onsuccess=()=>{
+      const wrong=history.result.filter(row=>row.practiceId&&row.itemId&&row.correct===false&&samePoint(row));
+      if(wrong.length<2)return;
+      const analyses=tx.objectStore('analyses'),questions=tx.objectStore('questions');
+      const related=analyses.getAll();
+      related.onsuccess=()=>{
+        for(const analysis of related.result){
+          if(!samePoint(analysis)||analysis.level==='high')continue;
+          const original=questions.get(analysis.id);
+          original.onsuccess=()=>{
+            if(original.result&&!original.result.deletedAt)analyses.put({...analysis,level:'high',updatedAt:attempt.createdAt});
+          };
+        }
+      };
+    };
+  };
+}
+
 const DB={
   open(){return new Promise((ok,no)=>{const r=indexedDB.open('cuoti',SCHEMA);
     r.onupgradeneeded=e=>{
@@ -142,13 +168,20 @@ const DB={
     return {attempts:attempts.map(row=>forOwner('attempts',row)),balance:fishBalance(attempts,reward),affection:reward.affection};
   },
   recordPracticeAttempt(attempt){
-    const row=forOwner('attempts',attempt),tx=conn.transaction(['attempts','rewards'],'readwrite'),store=tx.objectStore('attempts');
+    const row=forOwner('attempts',attempt);
+    const checkLevel=row.correct===false&&row.point;
+    const stores=checkLevel?['attempts','rewards','taxonomy','analyses','questions']:['attempts','rewards'];
+    const tx=conn.transaction(stores,'readwrite'),store=tx.objectStore('attempts');
     let recorded=false;
     const previous=store.get(row.id);
     previous.onsuccess=()=>{
       if(previous.result)return;
       const reward=tx.objectStore('rewards').get('fish');
-      reward.onsuccess=()=>{store.add({...row,fishPeriod:reward.result?.period??0});recorded=true};
+      reward.onsuccess=()=>{
+        store.add({...row,fishPeriod:reward.result?.period??0});
+        if(checkLevel)promotePracticeMistakes(tx,row);
+        recorded=true;
+      };
     };
     return done(tx).then(()=>recorded)
   },
