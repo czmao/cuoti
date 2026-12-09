@@ -45,7 +45,7 @@ let draft=null,scanning=false,tab='book',profileReturn='book',profileAvatarDraft
 let feedingCat=false,pendingFeeds=0,affectionBeforeFeed=null;
 let settingsReturn={tab:'book',scroll:0};
 let revealedPractice='',openProcesses=new Set();
-let generatingPractice=false,practiceView='';
+let generatingPractice=false,practiceHarder=false,practiceView='';
 let mistakeObserver;
 let S={mistakes:[],practices:[],attempts:[],analyses:[],tax:{},profile:DEFAULT_PROFILE,fish:0,affection:0};
 const $=id=>document.getElementById(id);
@@ -434,11 +434,16 @@ practice(){
   const {list,progress}=practicePlan(subj,S.mistakes,S.attempts);
   const historyOpen=practiceView==='history';
   const visible=practiceRows(p,progress),revealed=!!p&&revealedPractice===p.id;
-  const action=list.length||recent||generatingPractice?`<button class="practice-start-button" data-a="openPractice" ${generatingPractice?'disabled':''}>${generatingPractice?'出题中…':'出题'}</button>`:
+  const action=list.length||recent||generatingPractice?`<div class="row practice-actions">
+    <button class="practice-start-button" data-a="openPractice" ${generatingPractice?'disabled':''}>${generatingPractice?'出题中…':'出题'}</button>
+    <button id="practiceHarder" class="practice-difficulty" type="button" role="switch" aria-checked="${practiceHarder}" data-a="togglePracticeDifficulty" ${generatingPractice?'disabled':''}>
+      <img class="practice-difficulty-cat" src="challenge-cat.png?v=3" width="58" height="42" alt="">挑战
+    </button>
+    </div>`:
     `<p class="sub">${mine().length?'知识点已全部掌握':'暂无错题'}</p>`;
   const refresh=!PRACTICE_DEMO&&p&&list.length?`<div class="row practice-refresh"><button data-a="gen" ${generatingPractice?'disabled':''}>换一组</button></div>`:'';
   const attempts=practiceAttempts(),errors=practiceErrors(attempts),correctCount=attempts.length-errors.length;
-  const controls=PRACTICE_DEMO?'':picker()+`<div class="card"><div class="row">${action}
+  const controls=PRACTICE_DEMO?'':picker()+`<div class="card"><div class="row practice-controls">${action}
     <button id="practiceHistoryToggle" class="practice-history-toggle" data-a="togglePracticeHistory" aria-expanded="${historyOpen}" aria-controls="practiceErrorList" aria-label="查看错题，正确 ${correctCount} 题，错误 ${errors.length} 题">查看错题 <span class="practice-history-count"><span class="practice-history-correct">${correctCount}</span>/<span class="practice-history-wrong">${errors.length}</span></span></button>
     </div><p class="fish-feedback" role="status">${esc(fishFeedback)}</p></div>
     <section id="practiceErrorList" class="practice-error-list" data-subject="${esc(subj)}" aria-label="练习错题" ${historyOpen?'':'hidden'}>${historyOpen?practiceHistoryList(errors):''}</section>`;
@@ -584,9 +589,15 @@ closeSettings(){
   return false;
 },
 subj(v){if(v!==subj&&practiceView==='questions')practiceView='';subj=v},
+togglePracticeDifficulty(){
+  practiceHarder=!practiceHarder;
+  $('practiceHarder').setAttribute('aria-checked',practiceHarder);
+  return false;
+},
 openPractice(){
   if(generatingPractice)return false;
-  if(!latest())return acts.gen();
+  const recent=latest();
+  if(!recent||(recent.harder===true)!==practiceHarder)return acts.gen();
   practiceView='questions';
 },
 async showPracticeAnswers(){
@@ -677,7 +688,7 @@ async star(v){const m=find(v);
   await DB.put({analyses:[{id:v,starred:!m.starred,updatedAt:new Date().toISOString()}]});await reload()},
 async gen(){
   if(generatingPractice)return false;
-  const s=subj,model=AI.config.model;
+  const s=subj,model=AI.config.model,harder=practiceHarder;
   const {list,progress,limit}=practicePlan(s,S.mistakes,S.attempts);
   if(!list.length)throw new Error('这一科暂时没有待练习的错题');
   practiceView='questions';
@@ -687,7 +698,7 @@ async gen(){
     const needsTags=list.some(m=>!m.point);
     const known=needsTags?knownPoints()[s]:[];
     const mastered=needsTags?[...progress.masteredPoints]:[];
-    const {items,tagged}=await AI.makePractice(SUBJECTS[s],list,limit,known,mastered);
+    const {items,tagged}=await AI.makePractice(SUBJECTS[s],list,limit,known,mastered,harder);
     const taggedPoints=new Map(tagged.map(t=>[t.id,pointName(s,t.point)]));
     const current=taggedPoints.size?S.mistakes.map(m=>taggedPoints.has(m.id)?{...m,point:taggedPoints.get(m.id)}:m):S.mistakes;
     const active=practiceProgress(s,current,S.attempts).byQuestion;
@@ -711,7 +722,7 @@ async gen(){
       alert('这次没有合适的新练习题');
       return false;
     }
-    await DB.put({analyses:updates,practices:[{id:uid(),subject:s,createdAt:new Date().toISOString(),model,mistakeIds:list.map(m=>m.id),items:kept}]});
+    await DB.put({analyses:updates,practices:[{id:uid(),subject:s,createdAt:new Date().toISOString(),model,harder,mistakeIds:list.map(m=>m.id),items:kept}]});
     fishFeedback='';revealedPractice='';openProcesses.clear();await reload();
     return false;
   }finally{
