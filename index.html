@@ -79,10 +79,17 @@ input,select,textarea{width:100%;margin:5px 0 12px;background:#fbfcff;font-weigh
 .scan-status:empty{position:absolute}
 .image-picker{position:relative}
 .image-picker input,.profile-avatar-picker input{position:absolute;width:1px;height:1px;min-height:0;padding:0;margin:0;overflow:hidden;clip-path:inset(50%)}
-.image-picker span{display:grid;place-items:center;width:46px;height:46px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer}
-#scan-camera+span{color:var(--ac)}
+.image-picker span,.scan-camera-button{display:grid;place-items:center;width:46px;height:46px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer}
+.scan-camera-button{padding:0;color:var(--ac)}
 .image-picker:focus-within span{outline:2px solid var(--ac);outline-offset:2px}
 .image-picker input:disabled+span{opacity:.5;cursor:default}
+.camera-dialog{width:min(560px,calc(100% - 24px));padding:16px;border:1px solid var(--line);border-radius:17px;background:var(--card);color:var(--fg);box-shadow:var(--shadow)}
+.camera-dialog::backdrop{background:#202c4473}
+.camera-dialog h2{margin:0 0 12px;font-size:21px}
+.camera-dialog video{display:block;width:100%;aspect-ratio:4/3;max-height:54dvh;object-fit:contain;border-radius:10px;background:#1a2336}
+.camera-dialog [role=status]{margin:8px 0 0}
+.camera-dialog [role=status]:empty{position:absolute;margin:0}
+.camera-dialog .row{justify-content:flex-end;margin-top:12px}
 input[type=checkbox]{width:24px;height:24px;margin:0;padding:0;flex:none;accent-color:var(--ac)}
 textarea{min-height:80px}
 button.p{background:var(--ac);border-color:var(--ac);color:var(--on-ac)}
@@ -231,6 +238,7 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
   button:hover:not(:disabled){border-color:#b7c8ed;background:var(--ac-soft)}
   button.p:hover:not(:disabled){background:var(--ac-hover);color:var(--on-ac)}
   .image-picker:hover input:not(:disabled)+span{border-color:#b7c8ed}
+  button.scan-camera-button:hover:not(:disabled){background:var(--card)}
   .segmented button.on:hover:not(:disabled){background:var(--card)}
   .fish-treat:hover:not(:disabled)+.fish-cookie .fish-highlight{visibility:visible}
   .fish-treat:hover:not(:disabled)+.fish-cookie .fish-normal{visibility:hidden}
@@ -263,6 +271,17 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 </div></header>
 <main id="main"></main>
 <aside class="pet-dock" id="petDock" aria-label="小黑猫"></aside>
+<dialog id="scanCameraDialog" class="camera-dialog" aria-labelledby="scanCameraTitle">
+  <h2 id="scanCameraTitle">拍照</h2>
+  <video id="scanCameraPreview" aria-label="相机取景" autoplay muted playsinline></video>
+  <p id="scanCameraStatus" class="sub" role="status"></p>
+  <div class="row">
+    <button type="button" id="scanCameraCancel">取消</button>
+    <button type="button" id="scanCameraLibrary">从相册选</button>
+    <button type="button" id="scanCameraRetry" hidden>重试</button>
+    <button type="button" class="p" id="scanCameraShutter" disabled>拍照</button>
+  </div>
+</dialog>
 <dialog id="avatarCropDialog" class="avatar-crop-dialog" aria-labelledby="avatarCropTitle">
   <h2 id="avatarCropTitle">裁剪头像</h2>
   <canvas id="avatarCropPreview" class="avatar-crop-preview" width="320" height="320" tabindex="0" aria-label="拖动图片，或用方向键移动"></canvas>
@@ -277,6 +296,7 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 <script src="subjects.js"></script>
 <script src="db.js"></script>
 <script src="avatar.js"></script>
+<script src="camera.js"></script>
 <script src="diagrams.js"></script>
 <script src="backup.js"></script>
 <script src="ai.js"></script>

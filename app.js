@@ -46,6 +46,7 @@ let settingsReturn={tab:'book',scroll:0};
 let revealedPractice='',openProcesses=new Set();
 let S={mistakes:[],practices:[],attempts:[],analyses:[],tax:{},profile:DEFAULT_PROFILE,fish:0,affection:0};
 const $=id=>document.getElementById(id);
+const openScanCamera=createScanCamera({capturePhoto:scanPhoto,openLibrary:()=>$('scan')?.click(),openNative:()=>$('scan-camera')?.click()});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cleanTags=values=>[...new Set((Array.isArray(values)?values:[]).filter(v=>typeof v==='string').map(v=>v.trim()).filter(v=>v&&v!=='星标'))];
 const topicKey=(s,p)=>s+'\0'+p;
@@ -235,10 +236,10 @@ book(){
   const mistakes=mine().reverse();
   return `<div class="${mistakes.length?'book-layout':''}"><section class="card scan-card"><h3>添加错题</h3>
   <div class="row scan-actions">
-    <label class="image-picker" title="拍照">
-      <input type="file" id="scan-camera" accept="image/*" capture="environment" aria-label="拍照" ${scanning?'disabled':''}>
-      <span aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
-    </label>
+    <button type="button" class="scan-camera-button" data-a="openCamera" title="拍照" aria-label="拍照" ${scanning?'disabled':''}>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+    </button>
+    <input type="file" id="scan-camera" accept="image/*" capture="environment" hidden ${scanning?'disabled':''}>
     <label class="image-picker" title="从相册选">
       <input type="file" id="scan" accept="image/*" aria-label="从相册选" ${scanning?'disabled':''}>
       <span aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="15.5" cy="9" r="1.5"/><path d="m3 16 5-5 5 5 2.5-2.5L21 19"/></svg></span>
@@ -375,6 +376,7 @@ function photoPreview(image){
 
 // 返回 false 表示不需要重画界面
 const acts={
+openCamera(){openScanCamera();return false},
 tab(v){
   if(v!=='set'){tab=v;return}
   settingsReturn={tab,scroll:scrollY};
@@ -536,18 +538,22 @@ document.addEventListener('input',e=>{
   }
   if(t.id==='base')updateModelField();
 });
+async function scanPhoto(file){
+  const panel=document.querySelector('.scan-card');
+  if(scanning||!panel)return;
+  scanning=true;
+  panel.querySelectorAll('input[type=file],.scan-camera-button').forEach(control=>{control.disabled=true});
+  panel.querySelector('[role=status]').textContent='识别中…';
+  try{await recognize(file)}catch(x){alert(x.message)}finally{scanning=false}
+  if(tab==='book'){
+    render();
+    if(draft)scrollTo(0,0);
+  }
+}
+
 document.addEventListener('change',async e=>{const t=e.target;
-  if((t.id==='scan-camera'||t.id==='scan')&&t.files[0]&&!scanning){
-    const file=t.files[0];
-    const panel=t.closest('.scan-card');
-    scanning=true;
-    panel.querySelectorAll('input[type=file]').forEach(input=>{input.disabled=true});
-    panel.querySelector('[role=status]').textContent='识别中…';
-    try{await recognize(file)}catch(x){alert(x.message)}finally{scanning=false}
-    if(tab==='book'){
-      render();
-      if(draft)scrollTo(0,0);
-    }
+  if((t.id==='scan-camera'||t.id==='scan')&&t.files[0]){
+    await scanPhoto(t.files[0]);
     return
   }
   if(t.id==='preset'&&t.value){$('base').value=t.value;updateModelField()}
