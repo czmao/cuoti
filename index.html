@@ -211,6 +211,13 @@ img.q{display:block;width:auto;height:auto;max-width:100%;max-height:min(62vh,62
 .question-diagrams img{display:block;width:auto;height:auto;max-width:100%;max-height:360px;object-fit:contain}
 .question-diagrams button{margin-top:4px;font-size:14px}
 .review-editor,.review-photo,.scan-card,.book-layout>section,.settings-grid>.card{min-width:0}
+.review-intro h2{margin:0 0 4px;font-size:22px}
+.review-photo{margin:0 0 12px}
+.review-photo>summary,.review-details>summary{color:var(--ac);font-size:15px;font-weight:650}
+.review-select{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:start;gap:8px;min-height:44px;cursor:pointer}
+.review-select input{margin-top:2px}
+.review-question-text{font-weight:500}
+.review-details>summary{width:max-content;max-width:100%;margin-top:4px}
 .review-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:0 12px}
 .review-fields .full-width{grid-column:1/-1}
 .review-fields textarea[data-k=question]{min-height:110px}
@@ -234,10 +241,11 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 }
 @media(min-width:50rem){.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}}
 @media(min-width:60rem) and (orientation:landscape){
-  .book-layout,.review-layout{display:grid;gap:20px;align-items:start}
+  .book-layout,.review-layout:has(.review-photo[open]){display:grid;gap:16px 20px;align-items:start}
   .book-layout{grid-template-columns:minmax(250px,.7fr) minmax(0,1.3fr)}
-  .review-layout{grid-template-columns:minmax(280px,.9fr) minmax(0,1.1fr)}
-  .review-photo,.book-layout>.scan-card{position:sticky;top:var(--header-space)}
+  .review-layout:has(.review-photo[open]){grid-template-columns:minmax(280px,.9fr) minmax(0,1.1fr)}
+  .review-intro{grid-column:1/-1}
+  .review-photo[open],.book-layout>.scan-card{position:sticky;top:var(--header-space)}
   img.q{max-height:min(68vh,680px)}
 }
 </style>

@@ -196,14 +196,29 @@ function mistakeGroups(mistakes){
   }).join('')}</section>`).join('');
 }
 
-function review(){return `<div class="review-layout"><aside class="card review-photo"><h3>已识别 ${draft.items.length} 题</h3><div class="sub">核对并勾选错题。${draft.dedupFailed?'查重未完成，请检查重复题。':''}</div><img class="q" src="${esc(draft.preview)}" alt="待核对的照片"></aside><section class="review-editor" aria-label="核对识别结果">`+
-  draft.items.map((q,i)=>`<div class="card" data-n="${i}"><label class="row check-row"><input type="checkbox" data-k="keep" ${q.keep?'checked':''}> 保存此题</label>${q.dupOf?`<div class="sub">疑似重复，保存后记为再次做错。已有题目：${esc(find(q.dupOf)?.question)}</div><label class="row check-row"><input type="checkbox" data-k="isNew" ${q.isNew?'checked':''}> 保存为新题</label>`:''}
-  <label>科目<select data-k="subject"><option value="">其他科目（暂未开通）</option>${Object.entries(SUBJECTS).map(([k,v])=>`<option value="${k}" ${k===q.subject?'selected':''}>${v.name}</option>`).join('')}</select></label>
-  <div class="review-fields"><label>大类<input data-k="category" value="${esc(q.category)}"></label><label>分级<select data-k="level">${levels(q.level)}</select></label></div>
-  <div class="review-fields">${[['question','题目'],['wrongAnswer','我的答案'],['correctAnswer','正确答案']].map(([k,l])=>`<label class="${k==='question'?'full-width':''}">${l}<textarea data-k="${k}">${esc(q[k])}</textarea></label>`).join('')}
-  ${questionDiagrams(q.diagrams,i)}
-  <label>知识点<input data-k="point" value="${esc(q.point)}"></label><label>标签（用逗号分开）<input data-k="tagText" value="${esc(q.tagText)}"></label></div></div>`).join('')+
-  '<div class="row review-actions"><button class="p" data-a="keepAll">保存勾选的题</button><button data-a="drop">放弃</button></div></section></div>'}
+const reviewText=value=>value.trim()||'题干待核对';
+
+function reviewCard(q,i){return `<article class="card" data-n="${i}">
+  <label class="review-select">
+    <input type="checkbox" data-k="keep" aria-label="保存第 ${i+1} 题" ${q.keep?'checked':''}>
+    <span class="question-number">${i+1}.</span><span class="pre review-question-text">${esc(reviewText(q.question))}</span>
+  </label>
+  ${q.dupOf?`<div class="sub">疑似重复，保存后记为再次做错。已有题目：${esc(find(q.dupOf)?.question)}</div><label class="row check-row"><input type="checkbox" data-k="isNew" ${q.isNew?'checked':''}> 保存为新题</label>`:''}
+  <details class="review-details"><summary>核对详情</summary>
+    <label>科目<select data-k="subject"><option value="">其他科目（暂未开通）</option>${Object.entries(SUBJECTS).map(([k,v])=>`<option value="${k}" ${k===q.subject?'selected':''}>${v.name}</option>`).join('')}</select></label>
+    <div class="review-fields"><label>大类<input data-k="category" value="${esc(q.category)}"></label><label>分级<select data-k="level">${levels(q.level)}</select></label></div>
+    <div class="review-fields">${[['question','题目'],['wrongAnswer','我的答案'],['correctAnswer','正确答案']].map(([k,l])=>`<label class="${k==='question'?'full-width':''}">${l}<textarea data-k="${k}">${esc(q[k])}</textarea></label>`).join('')}</div>
+    ${questionDiagrams(q.diagrams,i)}
+    <div class="review-fields"><label>知识点<input data-k="point" value="${esc(q.point)}"></label><label>标签（用逗号分开）<input data-k="tagText" value="${esc(q.tagText)}"></label></div>
+  </details></article>`}
+
+function review(){return `<div class="review-layout">
+  <div class="review-intro"><h2>已识别 ${draft.items.length} 题</h2><div class="sub">取消勾选不保存的题。${draft.dedupFailed?'查重未完成，请检查重复题。':''}</div></div>
+  <details class="review-photo"><summary>查看原图</summary><img class="q" src="${esc(draft.preview)}" alt="待核对的照片"></details>
+  <section class="review-editor" aria-label="核对识别结果">
+    ${draft.items.map(reviewCard).join('')}
+    <div class="row review-actions"><button class="p" data-a="keepAll">保存勾选的题</button><button data-a="drop">放弃</button></div>
+  </section></div>`}
 
 const views={
 profile(){const p=S.profile;
@@ -339,6 +354,12 @@ function revealSettingField(id){
   field.focus();
 }
 
+function revealReviewField(item,key){
+  const details=document.querySelector(`.review-editor [data-n="${draft.items.indexOf(item)}"] .review-details`);
+  details.open=true;
+  details.querySelector(`[data-k="${key}"]`).focus();
+}
+
 // 压缩后的整页只用于识别和核对。
 function photoPreview(image){
   const scale=Math.min(1,2200/Math.max(image.naturalWidth,image.naturalHeight));
@@ -423,17 +444,22 @@ async saveProfile(){
 drop:()=>{if(!confirm('放弃这次识别结果？'))return false;draft=null},
 removeDiagram(v){
   const [item,index]=v.split(':').map(Number);
-  draft?.items[item]?.diagrams.splice(index,1);
+  const question=draft?.items[item];
+  if(!question)return false;
+  question.diagrams.splice(index,1);
+  document.querySelector(`.review-editor [data-n="${item}"] .question-diagrams`).outerHTML=questionDiagrams(question.diagrams,item);
+  return false;
 },
 async keepAll(){const chosen=draft.items.filter(q=>q.keep);
   if(!chosen.length)throw new Error('请勾选要保存的题');
-  if(chosen.some(q=>!q.subject))throw new Error('请修改不支持的科目，或取消勾选');
   const now=new Date().toISOString(),rows=[],repeats=[];
   for(const c of chosen){
+    if(!c.subject){revealReviewField(c,'subject');throw new Error('请修改不支持的科目，或取消勾选')}
     const existing=!c.isNew&&find(c.dupOf);
     if(existing&&!existing.deletedAt)repeats.push(again(existing));
     else{
-      if(!c.question.trim()||!c.point.trim()||!c.category.trim())throw new Error('请填写勾选新题的题干、大类和知识点');
+      const missing=['question','category','point'].find(key=>!c[key].trim());
+      if(missing){revealReviewField(c,missing);throw new Error('请填写勾选新题的题干、大类和知识点')}
       rows.push({c,id:uid()});
     }
   }
@@ -503,7 +529,11 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
 });
 document.addEventListener('input',e=>{
   const t=e.target,k=t.dataset.k;
-  if(k&&draft)draft.items[t.closest('[data-n]').dataset.n][k]=t.type==='checkbox'?t.checked:t.value;
+  if(k&&draft){
+    const card=t.closest('[data-n]');
+    draft.items[card.dataset.n][k]=t.type==='checkbox'?t.checked:t.value;
+    if(k==='question')card.querySelector('.review-question-text').textContent=reviewText(t.value);
+  }
   if(t.id==='base')updateModelField();
 });
 document.addEventListener('change',async e=>{const t=e.target;
@@ -514,7 +544,10 @@ document.addEventListener('change',async e=>{const t=e.target;
     panel.querySelectorAll('input[type=file]').forEach(input=>{input.disabled=true});
     panel.querySelector('[role=status]').textContent='识别中…';
     try{await recognize(file)}catch(x){alert(x.message)}finally{scanning=false}
-    if(tab==='book')render();
+    if(tab==='book'){
+      render();
+      if(draft)scrollTo(0,0);
+    }
     return
   }
   if(t.id==='preset'&&t.value){$('base').value=t.value;updateModelField()}
