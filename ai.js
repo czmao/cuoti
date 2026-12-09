@@ -22,12 +22,15 @@ const AI={
   config:{base:DEEPSEEK_BASE,model:DEEPSEEK_MODEL,key:''},
   isDeepSeek:base=>/^https:\/\/api\.deepseek\.com(?:\/v1)?\/*$/i.test(String(base).trim()),
   load(){
-    try{Object.assign(AI.config,JSON.parse(localStorage.getItem('cfg')||'{}'))}catch(e){}
+    try{
+      migrateAccountSetting('ai','cfg');
+      Object.assign(AI.config,JSON.parse(localStorage.getItem(accountSettingKey('ai'))||'{}'));
+    }catch(e){}
     if(AI.isDeepSeek(AI.config.base))AI.config.model=DEEPSEEK_MODEL;
   },
   save(c){
     AI.config={...c,model:AI.isDeepSeek(c.base)?DEEPSEEK_MODEL:c.model};
-    localStorage.setItem('cfg',JSON.stringify(AI.config));
+    localStorage.setItem(accountSettingKey('ai'),JSON.stringify(AI.config));
   },
   async chat(prompt,images=[]){
     const {base,model,key}=AI.config;

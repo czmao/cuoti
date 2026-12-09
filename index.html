@@ -98,6 +98,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 summary{min-height:44px;padding-block:8px;cursor:pointer}
 .settings-config>summary{font-size:20px;font-weight:650}
 .settings-actions{justify-content:flex-end}
+.backup-location{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px}
+.backup-location>label:last-child{grid-column:1/-1}
 .settings-token-row{display:flex;justify-content:space-between;align-items:center;gap:4px}
 .settings-token-row label{min-width:0;font-size:14px;line-height:1.35}
 .settings-token-row label span{display:inline-block}
@@ -209,6 +211,7 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .mistake-group h4{margin:0;font-size:16px;overflow-wrap:anywhere}
 .mistake-group>summary{background:var(--bg)}
 .mistake-group[open]>summary,.mistake-group>.group-heading{margin-bottom:8px}
+.mistake-more{display:block;margin:8px auto 12px;color:var(--ac);font-size:15px}
 .mistake-status-demo{max-width:760px;margin:0 auto 24px}
 .mistake-card-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-block-start:-12px}
 .mistake-card-heading .level-picker{margin-inline-start:-10px}
@@ -318,15 +321,15 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
   </form>
 </dialog>
 <script src="subjects.js"></script>
-<script src="db.js"></script>
+<script src="db.js?v=15"></script>
 <script src="avatar.js"></script>
 <script src="camera.js"></script>
 <script src="diagrams.js"></script>
-<script src="backup.js"></script>
-<script src="ai.js"></script>
+<script src="backup.js?v=15"></script>
+<script src="ai.js?v=15"></script>
 <script src="dedup.js"></script>
-<script src="path.js"></script>
+<script src="path.js?v=16"></script>
 <script src="pet.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

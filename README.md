@@ -13,9 +13,10 @@
 
 ## GitHub 备份
 
-- 在 GitHub 创建细粒度个人访问令牌，仓库范围只选 `czmao/cuoti`，权限设置为 **Contents → Read and write**。到错题本的「设置 → GitHub 备份」保存令牌。 [创建令牌](https://github.com/settings/personal-access-tokens/new)
-- 点「备份到 GitHub」，会把错题、分类、练习历史和帐号资料写到 `cuoti-backup` 分支的 `backups/admin.jsonl`。该仓库是公开的，备份包含裁剪后的头像和题目配图，不含整页照片、API Key 或令牌。
-- 换设备时点「从 GitHub 恢复」即可。恢复会覆盖当前浏览器的数据，读取公开备份无需令牌。
+- 在「设置 → GitHub 备份」填写仓库、分支和文件路径，然后点「保存位置」。
+- 在 GitHub 创建细粒度个人访问令牌，仓库范围选备份仓库，权限设置为 **Contents → Read and write**，然后在页面保存令牌。 [创建令牌](https://github.com/settings/personal-access-tokens/new)
+- 点「备份到 GitHub」会保存错题、分类、练习和帐号资料。公开仓库的备份可公开读取。备份包含裁剪后的头像和题目配图，不含整页照片、API Key 或令牌。
+- 换设备时先保存同一个位置，再点「从 GitHub 恢复」。恢复会覆盖当前帐号在此浏览器上的错题和帐号资料，读取公开备份无需令牌。
 
 ## 本地预览
 

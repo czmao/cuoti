@@ -6,7 +6,8 @@ const PROVIDERS={
   'https://api.moonshot.cn/v1':'Kimi',
   'https://open.bigmodel.cn/api/paas/v4':'智谱'
 };
-const PRACTICE_DEMO=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('demo')==='practice';
+const demo=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('demo');
+const PRACTICE_DEMO=demo==='practice',BOOK_DEMO=demo==='book',DEMO=PRACTICE_DEMO||BOOK_DEMO;
 const DEMO_QUESTIONS=[
   {q:'与 0.375 相等的分数是哪一项？\nA. 3/4　　B. 3/8　　C. 5/8　　D. 7/8',answer:'B. 3/8',process:'0.375 = 375/1000。分子和分母同时除以 125，化简得到 3/8。'},
   {q:'一件书包原价 160 元，打八五折后售价是多少元？',answer:'136 元',process:'八五折表示按原价的 85% 出售。160 × 0.85 = 136（元）。'},
@@ -44,6 +45,7 @@ let draft=null,scanning=false,tab='book',profileReturn='book',profileAvatarDraft
 let feedingCat=false,pendingFeeds=0,affectionBeforeFeed=null;
 let settingsReturn={tab:'book',scroll:0};
 let revealedPractice='',openProcesses=new Set();
+let mistakeObserver;
 let S={mistakes:[],practices:[],attempts:[],analyses:[],tax:{},profile:DEFAULT_PROFILE,fish:0,affection:0};
 const $=id=>document.getElementById(id);
 const openScanCamera=createScanCamera({capturePhoto:scanPhoto,openLibrary:()=>$('scan')?.click(),openNative:()=>$('scan-camera')?.click()});
@@ -53,7 +55,7 @@ const topicKey=(s,p)=>s+'\0'+p;
 // 界面用的 mistakes 是“原题 + 分析”的临时组合，不单独存储
 async function reload(){
   const [questions,analyses,practices,{attempts:rawAttempts,balance:fish,affection},taxonomy,profile]=await Promise.all([DB.all('questions'),DB.all('analyses'),DB.all('practices'),DB.practiceResults(),DB.all('taxonomy'),DB.get('profiles',OWNER_ACCOUNT)]);
-  const tax=Object.fromEntries(taxonomy.map(t=>[t.id,t])),name=(s,p)=>tax[s]?.alias?.[p]||p;
+  const tax=Object.fromEntries(taxonomy.map(t=>[t.subject,t])),name=(s,p)=>tax[s]?.alias?.[p]||p;
   const attempts=rawAttempts.map(a=>({...a,point:name(a.subject,a.point)}));
   const by=new Map(analyses.map(a=>[a.id,a])),categories=new Map();
   const mistakes=questions.map(q=>{
@@ -87,7 +89,7 @@ async function recognize(file){
     URL.revokeObjectURL(src);
   }
 }
-const mine=()=>S.mistakes.filter(m=>m.subject===subj&&!m.deletedAt).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+const mine=()=>S.mistakes.filter(m=>m.subject===subj&&!m.deletedAt);
 const find=id=>S.mistakes.find(m=>m.id===id);
 const latest=()=>S.practices.filter(p=>p.subject===subj).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).pop();
 const practiceErrors=()=>S.attempts.filter(a=>a.subject===subj&&a.practiceId&&a.itemId&&a.correct===false)
@@ -165,7 +167,7 @@ const picker=()=>`<div class="segmented subject-picker" role="group" aria-label=
 const field=(id,label,v,readOnly=false)=>`<label>${label}<input id="${id}" value="${esc(v)}" ${readOnly?'readonly':''}></label>`;
 function levelPicker(name,value,questionId){
   const selected=mistakeLevel(value),field=questionId===undefined?'data-k="level"':`data-level="${esc(questionId)}"`;
-  return `<div class="level-picker" role="radiogroup" aria-label="复习优先级" ${PRACTICE_DEMO?'inert':''}>
+  return `<div class="level-picker" role="radiogroup" aria-label="复习优先级" ${DEMO?'inert':''}>
     ${['low','normal','high'].map(level=>`<label class="level-choice">
       <input type="radio" id="${esc(name)}-${level}" name="${esc(name)}" value="${level}" ${field} aria-label="${MISTAKE_LEVELS[level]}" ${level===selected?'checked':''}>
       <span aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4.3 10.5 3.6 4.2a1 1 0 0 1 1.6-.9l4 3.1a13 13 0 0 1 5.6 0l4-3.1a1 1 0 0 1 1.6.9l-.7 6.3a7 7 0 0 1 2 4.8c0 3.9-4.3 6.3-9.7 6.3s-9.7-2.4-9.7-6.3a7 7 0 0 1 2-4.8Z"/></svg></span>
@@ -201,7 +203,7 @@ const item=(m,progress)=>`<div class="card mistake-card">
   ${levelPicker('level-'+m.id,m.level,m.id)}
   <div class="mistake-card-status">
     ${mistakeStatus(progress)}
-    <button type="button" class="mistake-icon-button star-button" aria-label="标星" aria-pressed="${m.starred}" title="${m.starred?'取消标星':'标星'}" data-a="star" data-v="${esc(m.id)}" ${PRACTICE_DEMO?'inert':''}>
+    <button type="button" class="mistake-icon-button star-button" aria-label="标星" aria-pressed="${m.starred}" title="${m.starred?'取消标星':'标星'}" data-a="star" data-v="${esc(m.id)}" ${DEMO?'inert':''}>
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.5 6.3-.9L12 3Z"/></svg>
     </button>
   </div>
@@ -211,16 +213,17 @@ const item=(m,progress)=>`<div class="card mistake-card">
   ${questionDiagrams(m.diagrams)}
   ${m.tags.length?`<ul class="topic-tags" aria-label="题目标签">${m.tags.map(tag=>`<li>${esc(tag)}</li>`).join('')}</ul>`:''}
   ${questionPitfall(m.pitfall)}
-  <button type="button" class="mistake-icon-button" aria-label="删除错题" title="删除错题" data-a="del" data-v="${esc(m.id)}" ${PRACTICE_DEMO?'inert':''}>
+  <button type="button" class="mistake-icon-button" aria-label="删除错题" title="删除错题" data-a="del" data-v="${esc(m.id)}" ${DEMO?'inert':''}>
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>
   </button>
 </div></div>`;
 
-function mistakeGroups(mistakes){
+function mountMistakeGroups(root,mistakes,previous){
+  root.dataset.subject=subj;
+  const prior=previous?.dataset.subject===subj?previous:null;
+  const open=new Set(Array.from(prior?.querySelectorAll('details[open][data-fold]')??[],group=>group.dataset.fold));
+  const counts=new Map(Array.from(prior?.querySelectorAll('[data-page]')??[],list=>[list.dataset.page,Number(list.dataset.count)]));
   const progress=pointProgress(subj,S.mistakes,S.attempts),groups=new Map();
-  const open=new Set([...$('main').querySelectorAll('details[open][data-subject]')]
-    .filter(group=>group.dataset.subject===subj)
-    .map(group=>topicKey(group.dataset.category,group.dataset.point??'')));
   for(const m of mistakes){
     const name=category(subj,m.point);
     if(!groups.has(name))groups.set(name,new Map());
@@ -228,20 +231,95 @@ function mistakeGroups(mistakes){
     if(!topics.has(m.point))topics.set(m.point,[]);
     topics.get(m.point).push(m);
   }
-  return [...groups].sort(([a],[b])=>(a||'待分类').localeCompare(b||'待分类','zh')).map(([name,topics])=>{
-    const content=[...topics].map(([point,items])=>{
-      const status=progress.get(point);
-      const cards=items.sort(sortByLevel).map(m=>item(m,status)).join('');
-      if(!point)return `<section class="mistake-group"><h4 class="group-heading">知识点待标注</h4>${cards}</section>`;
-      return `<details class="mistake-group" data-subject="${esc(subj)}" data-category="${esc(name)}" data-point="${esc(point)}" ${open.has(topicKey(name,point))?'open':''}>
-        <summary><h4>${esc(point)}</h4></summary>${cards}
-      </details>`;
-    }).join('');
-    if(!name)return `<section class="mistake-category"><h3>待分类</h3>${content}</section>`;
-    return `<details class="mistake-category" data-subject="${esc(subj)}" data-category="${esc(name)}" ${open.has(topicKey(name,''))?'open':''}>
-      <summary><h3>${esc(name)}</h3></summary>${content}
-    </details>`;
-  }).join('');
+
+  const groupBatch=10,questionBatch=12,margin=120,loaders=new WeakMap();
+  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      if(entry.isIntersecting&&root.isConnected&&root.contains(entry.target)&&entry.target.getBoundingClientRect().top<=innerHeight+margin){
+        loaders.get(entry.target)?.();
+      }
+    }
+  },{rootMargin:`0px 0px ${margin}px 0px`}):null;
+  mistakeObserver=observer;
+
+  function mountPages(parent,key,rows,size,makeNode){
+    const list=document.createElement('div'),more=document.createElement('button');
+    list.dataset.page=key;
+    more.type='button';more.className='mistake-more';more.textContent='加载更多';
+    list.append(more);parent.append(list);
+    let count=0;
+
+    function appendPage(amount){
+      observer?.unobserve(more);
+      const batch=rows.slice(count,count+amount);
+      const content=document.createDocumentFragment();
+      for(const row of batch)content.append(makeNode(row));
+      more.before(content);
+      count+=batch.length;
+      list.dataset.count=count;
+      if(count<rows.length)observer?.observe(more);
+      else more.remove();
+    }
+
+    const next=()=>appendPage(size);
+    loaders.set(more,next);
+    more.addEventListener('click',next);
+    appendPage(counts.get(key)||size);
+  }
+
+  function makeGroup(className,headingTag,label,key,collapsible,mountChildren){
+    const group=document.createElement(collapsible?'details':'section'),heading=document.createElement(headingTag);
+    group.className=className;heading.textContent=label;
+    if(!collapsible){
+      if(headingTag==='h4')heading.className='group-heading';
+      group.append(heading);mountChildren(group);
+      return group;
+    }
+    group.dataset.fold=key;
+    const summary=document.createElement('summary');
+    summary.append(heading);group.append(summary);
+    if(open.has(key)){
+      group.open=true;mountChildren(group);
+    }else{
+      group.addEventListener('toggle',function mountOnOpen(){
+        if(!group.open)return;
+        group.removeEventListener('toggle',mountOnOpen);
+        mountChildren(group);
+      });
+    }
+    return group;
+  }
+
+  const categories=[...groups].sort(([a],[b])=>(a||'待分类').localeCompare(b||'待分类','zh'));
+  const cardTemplate=document.createElement('template');
+  mountPages(root,'categories',categories,groupBatch,([categoryName,topics])=>{
+    const categoryKey=JSON.stringify([categoryName]);
+    return makeGroup('mistake-category','h3',categoryName||'待分类',categoryKey,!!categoryName,section=>{
+      mountPages(section,categoryKey,[...topics],groupBatch,([point,items])=>{
+        const pointKey=JSON.stringify([categoryName,point]),status=progress.get(point);
+        return makeGroup('mistake-group','h4',point||'知识点待标注',pointKey,!!point,group=>{
+          mountPages(group,pointKey,items,questionBatch,m=>{
+            cardTemplate.innerHTML=item(m,status);
+            return cardTemplate.content.firstElementChild;
+          });
+        });
+      });
+    });
+  });
+}
+
+function loadBookDemo(){
+  S.categories=new Map();
+  function add(categoryName,point,question){
+    const i=S.mistakes.length;
+    S.mistakes.push({id:'book-demo-'+i,subject:'math',point,question,tags:[],level:'normal',starred:false,
+      createdAt:new Date(Date.UTC(2026,0,2,0,-i)).toISOString()});
+    S.categories.set(topicKey('math',point),categoryName);
+  }
+  const geometry='01 图形与几何';
+  for(let i=0;i<42;i++)add(geometry,'圆环面积',`外圆半径为 ${12+i} 厘米，内圆半径为 ${3+i%5} 厘米。求圆环的面积。`);
+  for(let i=1;i<44;i++)add(geometry,`几何知识点 ${i}`,`一个长方形长 ${i+5} 厘米，宽 4 厘米。求它的面积。`);
+  for(let i=2;i<=40;i++)add(`综合练习 ${String(i).padStart(2,'0')}`,`计算题 ${i}`,`计算 ${i*12} ÷ 6。`);
 }
 
 function demoMistakeStatuses(){
@@ -292,9 +370,9 @@ profile(){const p=S.profile;
     <span id="profileStatus" class="sub" role="status"></span>
     <div class="row profile-buttons"><button class="p" data-a="saveProfile">保存</button><button data-a="closeProfile">返回</button></div>
   </div></section>`},
-book(){
+book(mistakes=mine()){
+  if(BOOK_DEMO)return `<h2 class="view-heading">错题本分页示例</h2><p class="sub">共 40 个大类。展开「01 图形与几何」下的「圆环面积」，可以查看 42 道示例题的分批加载效果。</p><div id="mistakeGroups"></div>`;
   if(draft)return review();
-  const mistakes=mine().reverse();
   return `<div class="${mistakes.length?'book-layout':''}"><section class="card scan-card"><h3>添加错题</h3>
   <div class="row scan-actions">
     <button type="button" class="scan-camera-button" data-a="openCamera" title="拍照" aria-label="拍照" ${scanning?'disabled':''}>
@@ -307,7 +385,7 @@ book(){
     </label>
     <span class="sub scan-status" role="status">${scanning?'识别中…':''}</span>
   </div></section>
-  <section aria-label="已保存的错题">${picker()}${mistakes.length?`<div class="row card-actions"><button data-a="tidy">整理分类</button></div>${mistakeGroups(mistakes)}`:'<p class="sub empty-book">暂无错题</p>'}</section></div>`;
+  <section aria-label="已保存的错题">${picker()}${mistakes.length?`<div class="row card-actions"><button data-a="tidy">整理分类</button></div><div id="mistakeGroups"></div>`:'<p class="sub empty-book">暂无错题</p>'}</section></div>`;
 },
 practice(){
   const p=latest(),{list,progress}=practicePlan(subj,S.mistakes,S.attempts);
@@ -337,7 +415,10 @@ practiceHistory(){
       return `<div class="card"><div class="sub">${esc(new Date(a.createdAt).toLocaleString('zh-CN',{hour12:false}))}</div><div class="pre">${esc(x?.question||'题目内容已不可用')}</div>${answer?`<details><summary>参考答案</summary><div class="pre">${esc(answer)}</div></details>`:''}<div class="row card-actions"><button data-a="deletePracticeError" data-v="${esc(a.id)}">删除</button></div></div>`;
     }).join(''):'<p class="sub">暂无练习错题</p>');
 },
-set(){const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c.base;return `<h2 class="view-heading">设置</h2><div class="settings-grid"><div class="card">
+set(){
+  const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c.base;
+  const backup=GitBackup.destination()||{};
+  return `<h2 class="view-heading">设置</h2><div class="settings-grid"><div class="card">
   <details class="settings-config"><summary>AI 接口</summary>
     <label>服务商<select id="preset"><option value="">自定义</option>${Object.entries(PROVIDERS).map(([url,name])=>`<option value="${url}" ${url===preset?'selected':''}>${name}</option>`).join('')}</select></label>
     ${field('base','接口地址',c.base)}${field('model','模型（识别照片需支持图片）',c.model,fixed)}
@@ -347,19 +428,25 @@ set(){const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c
   <p id="aiStatus" class="sub settings-status" role="status"></p></div>
   <div class="card">
   <details class="settings-config"><summary>GitHub 备份</summary>
-    <p class="sub">备份公开可读，含头像和题目配图，不含整页照片或密钥。</p>
+    <div class="backup-location">
+      ${field('backupRepository','仓库（所有者/仓库名）',backup.repository)}
+      ${field('backupBranch','分支',backup.branch)}
+      ${field('backupPath','文件路径',backup.path)}
+    </div>
+    <div class="row settings-actions"><span id="backupLocationStatus" class="sub" role="status"></span><button data-a="saveBackupLocation">保存位置</button></div>
+    <p class="sub">公开仓库的备份可公开读取。备份含头像和题目配图。</p>
     <div class="settings-token-row">
       <label for="githubToken"><span>GitHub 令牌</span><span class="settings-token-note">（仅存此浏览器）</span></label>
       <div class="row settings-token-buttons"><button data-a="saveToken">保存令牌</button><button data-a="clearToken">清除令牌</button></div>
     </div>
     <input id="githubToken" type="password" autocomplete="off" value="${esc(GitBackup.token())}">
     <p id="tokenStatus" class="sub settings-status" role="status"></p>
-    <p class="sub">恢复会覆盖此浏览器的错题和帐号资料。</p>
+    <p class="sub">恢复会覆盖当前帐号在此浏览器中的错题和帐号资料。</p>
   </details>
   <div class="row settings-actions"><button class="p" data-a="backupToGitHub">备份到 GitHub</button><button data-a="restoreFromGitHub">从 GitHub 恢复</button></div>
   <p id="backupStatus" class="sub settings-status" role="status"></p></div></div>`}
 };
-function renderIdentity(){const p=S.profile;$('identity').innerHTML=PRACTICE_DEMO?'<a class="demo-exit" href="./">返回错题本</a>':`<button class="identity-button" type="button" data-a="openProfile" aria-label="编辑主帐号资料"><span class="avatar" aria-hidden="true">${avatarContent(p.avatar)}</span><span class="identity-name">${esc(p.nickname)}</span></button>`}
+function renderIdentity(){const p=S.profile;$('identity').innerHTML=DEMO?'<a class="demo-exit" href="./">返回错题本</a>':`<button class="identity-button" type="button" data-a="openProfile" aria-label="编辑主帐号资料"><span class="avatar" aria-hidden="true">${avatarContent(p.avatar)}</span><span class="identity-name">${esc(p.nickname)}</span></button>`}
 function renderPet(){
   const dock=$('petDock');
   if(!$('fishTreat')){
@@ -396,10 +483,16 @@ function renderPet(){
 }
 function render(){
   const activeTab=tab==='practiceHistory'?'practice':tab;
-  $('nav').innerHTML=PRACTICE_DEMO?'<span class="demo-nav">练习演示</span>':Object.entries(TABS).map(([k,v])=>`<button class="${k===activeTab?'on':''}" data-a="tab" data-v="${k}" ${k===activeTab?'aria-current="page"':''}>${v}</button>`).join('');
-  $('settingsToggle').hidden=PRACTICE_DEMO||tab==='set';
+  const previous=$('mistakeGroups'),mistakes=tab==='book'&&!draft?mine():[];
+  mistakeObserver?.disconnect();
+  mistakeObserver=null;
+  $('nav').innerHTML=DEMO?`<span class="demo-nav">${BOOK_DEMO?'错题本演示':'练习演示'}</span>`:Object.entries(TABS).map(([k,v])=>`<button class="${k===activeTab?'on':''}" data-a="tab" data-v="${k}" ${k===activeTab?'aria-current="page"':''}>${v}</button>`).join('');
+  $('settingsToggle').hidden=DEMO||tab==='set';
   $('settingsBack').hidden=tab!=='set';
-  renderIdentity();$('main').innerHTML=views[tab]();renderPet();
+  renderIdentity();$('main').innerHTML=views[tab](mistakes);
+  const listing=$('mistakeGroups');
+  if(listing)mountMistakeGroups(listing,mistakes.sort((a,b)=>sortByNewest(a,b)||sortByLevel(a,b)),previous);
+  if(!BOOK_DEMO)renderPet();
 }
 
 function updateModelField(){
@@ -565,7 +658,7 @@ async tidy(){const s=subj,points=[...new Set([...knownPoints()[s],...S.attempts.
   const old=S.tax[s]||{alias:{},category:{}},map=Object.fromEntries(items.map(x=>[x.from,x.to]));
   const alias=Object.fromEntries(Object.entries(old.alias).map(([k,v])=>[k,map[v]||v]));
   for(const x of merges)alias[x.from]=x.to;
-  await DB.put({taxonomy:[{id:s,alias,category:{...old.category,...Object.fromEntries(items.map(x=>[x.to,x.category]))},model:AI.config.model,updatedAt:new Date().toISOString()}]});await reload()},
+  await DB.put({taxonomy:[{subject:s,alias,category:{...old.category,...Object.fromEntries(items.map(x=>[x.to,x.category]))},model:AI.config.model,updatedAt:new Date().toISOString()}]});await reload()},
 right:v=>record(v,true),wrong:v=>record(v,false),
 async cfg(){const c={base:$('base').value.trim(),model:$('model').value.trim(),key:$('key').value.trim()};
   $('aiStatus').textContent='';
@@ -574,14 +667,23 @@ async cfg(){const c={base:$('base').value.trim(),model:$('model').value.trim(),k
   if(!c.base.startsWith('https://')){revealSettingField('base');throw new Error('接口地址要以 https:// 开头')}
   AI.save(c);await AI.chat('只回复：好');alert('连接成功');return false},
 clearKey(){AI.save({...AI.config,key:''});$('key').value='';$('aiStatus').textContent='已清除 API Key';return false},
+saveBackupLocation(){
+  const repository=$('backupRepository'),branch=$('backupBranch'),path=$('backupPath');
+  const saved=GitBackup.saveDestination({repository:repository.value,branch:branch.value,path:path.value});
+  repository.value=saved.repository;branch.value=saved.branch;path.value=saved.path;
+  $('backupLocationStatus').textContent='已保存到当前帐号';
+  return false;
+},
 saveToken(){const token=$('githubToken').value.trim();
   if(!token.startsWith('github_pat_'))throw new Error('请输入 GitHub 细粒度令牌（以 github_pat_ 开头）');
   GitBackup.saveToken(token);$('githubToken').value=token;$('tokenStatus').textContent='已保存在当前浏览器';return false},
 clearToken(){GitBackup.clearToken();$('githubToken').value='';$('tokenStatus').textContent='已从当前浏览器清除';return false},
 async backupToGitHub(){const status=$('backupStatus');
-  if(!GitBackup.token())revealSettingField('githubToken');
+  if(!GitBackup.destination())revealSettingField('backupRepository');
+  else if(!GitBackup.token())revealSettingField('githubToken');
   await GitBackup.save();status.textContent='已备份到 GitHub';return false},
 async restoreFromGitHub(){const status=$('backupStatus');
+  if(!GitBackup.destination())revealSettingField('backupRepository');
   const backup=await GitBackup.load();
   if(!confirm('用 GitHub 备份覆盖此浏览器的错题和帐号资料？'))return false;
   await DB.restore(backup);draft=null;fishFeedback='';revealedPractice='';openProcesses.clear();await reload();
@@ -652,14 +754,21 @@ document.addEventListener('change',async e=>{const t=e.target;
   }
 });
 
-if(PRACTICE_DEMO){
+if(BOOK_DEMO){
+  loadBookDemo();
+  render();
+}else if(PRACTICE_DEMO){
   tab='practice';
   S.fish=8;
   S.practices=[{id:'demo',subject:'math',createdAt:'2026-01-01T00:00:00.000Z',items:DEMO_QUESTIONS.map(({q},i)=>({id:'demo-'+(i+1),question:q,point:''}))}];
   render();
 }else{
   localStorage.removeItem('cuoti.backupPassword'); // 清除早期预览版留下的密码
+  migrateAccountSetting('githubToken','cuoti.githubToken');
   AI.load();
-  DB.open().then(async()=>{await reload();render();navigator.storage?.persist?.()}).catch(()=>alert('无法打开本地数据库'));
+  DB.open().then(async()=>{
+    try{await reload();render();navigator.storage?.persist?.()}
+    catch(error){console.error(error);alert('无法显示本地错题本，请刷新页面')}
+  },error=>{console.error(error);alert('无法打开本地数据库')});
   if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 }

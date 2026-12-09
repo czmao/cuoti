@@ -1,9 +1,12 @@
 // 数据层：界面只通过这里读写数据。结构说明见 DATA.md
-const SCHEMA=7;
+const SCHEMA=8;
+const BACKUP_SCHEMA=7;
 const RAW=['questions','attempts'];
 const DERIVED=['analyses','practices','taxonomy'];        // 分析结果：可删除、可重做
 const STORES=[...RAW,...DERIVED,'rewards'];
 const OWNER_ACCOUNT='admin';
+const accountSettingKey=name=>'cuoti.account.'+OWNER_ACCOUNT+'.'+name;
+const taxonomyKey=subject=>OWNER_ACCOUNT+':'+subject;
 const LEGACY_AVATARS=['🐱','🐶','🐼','🦊','🐰','🦉','🌻'];
 const DEFAULT_PROFILE={id:OWNER_ACCOUNT,nickname:'admin',avatar:'cat'};
 const MAX_AVATAR_DATA_LENGTH=64*1024;
@@ -13,6 +16,15 @@ const MAX_DIAGRAM_DATA_LENGTH=128*1024;
 const isQuestionDiagram=value=>typeof value==='string'&&value.length<=MAX_DIAGRAM_DATA_LENGTH&&/^data:image\/(?:png;base64,iVBORw0KGgo|webp;base64,UklGR|jpeg;base64,\/9j\/)[A-Za-z0-9+/]*={0,2}$/.test(value);
 const DEFAULT_REWARD={id:'fish',period:0,spent:0,affection:0};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
+
+function migrateAccountSetting(name,legacyKey){
+  if(OWNER_ACCOUNT!=='admin')return;
+  const value=localStorage.getItem(legacyKey);
+  if(value===null)return;
+  const key=accountSettingKey(name);
+  if(localStorage.getItem(key)===null)localStorage.setItem(key,value);
+  localStorage.removeItem(legacyKey);
+}
 
 function forOwner(store,row){
   if(!row)return row;
@@ -25,6 +37,11 @@ function forOwner(store,row){
     return {id:OWNER_ACCOUNT,nickname,avatar};
   }
   if(row.accountId!=null&&row.accountId!==OWNER_ACCOUNT)throw new Error('记录不属于主帐号 admin');
+  if(store==='taxonomy'){
+    const subject=row.subject??row.id;
+    if(!Object.hasOwn(SUBJECTS,subject))throw new Error('分类的科目无效');
+    return {...row,id:taxonomyKey(subject),subject,accountId:OWNER_ACCOUNT};
+  }
   if(store==='questions'&&row.diagrams!==undefined){
     const {diagrams,...question}=row;
     const images=Array.isArray(diagrams)&&!row.deletedAt?diagrams.filter(isQuestionDiagram).slice(0,MAX_QUESTION_DIAGRAMS):[];
@@ -96,6 +113,17 @@ const MIGRATIONS={
   },
   6(db){
     db.createObjectStore('rewards',{keyPath:'id'});
+  },
+  8(db,tx){
+    const store=tx.objectStore('taxonomy'),request=store.getAll();
+    request.onsuccess=()=>{
+      for(const row of request.result){
+        const scoped=forOwner('taxonomy',row);
+        if(row.id===scoped.id)continue;
+        store.put(scoped);
+        store.delete(row.id);
+      }
+    };
   }
 };
 
@@ -122,7 +150,7 @@ function updateFishReward(change){
 }
 
 function promotePracticeMistakes(tx,attempt){
-  const taxonomy=tx.objectStore('taxonomy').get(attempt.subject);
+  const taxonomy=tx.objectStore('taxonomy').get(taxonomyKey(attempt.subject));
   taxonomy.onsuccess=()=>{
     const alias=taxonomy.result?.alias??{};
     const name=point=>alias[point]||point;
@@ -229,15 +257,25 @@ const DB={
   async dump(){
     const tx=conn.transaction([...STORES,'profiles']);
     const [profile,...rows]=await Promise.all([req(tx.objectStore('profiles').get(OWNER_ACCOUNT)),...STORES.map(store=>req(tx.objectStore(store).getAll()))]);
-    const parts=[JSON.stringify({app:'cuoti',schemaVersion:SCHEMA,exportedAt:new Date().toISOString(),profile:forOwner('profiles',profile)})+'\n'];
-    STORES.forEach((store,i)=>{for(const row of rows[i])parts.push(JSON.stringify({store,value:forOwner(store,row)})+'\n')});
+    const parts=[JSON.stringify({app:'cuoti',schemaVersion:BACKUP_SCHEMA,exportedAt:new Date().toISOString(),profile:forOwner('profiles',profile)})+'\n'];
+    STORES.forEach((store,i)=>{
+      for(const row of rows[i]){
+        const value=forOwner(store,row);
+        // 保留旧版可恢复的分类格式，本地取回后再使用帐号主键。
+        if(store==='taxonomy'){
+          value.id=value.subject;
+          delete value.subject;
+        }
+        parts.push(JSON.stringify({store,value})+'\n');
+      }
+    });
     return new Blob(parts,{type:'application/json'})},
   async restore(file){
     const bad=()=>new Error('这不是有效的备份文件');
     const data=Object.fromEntries(STORES.map(n=>[n,[]]));
     let head=null,rest='';
     const take=line=>{if(!line.trim())return;let o;try{o=JSON.parse(line)}catch(e){throw bad()}
-      if(!head){head=o;if(o.schemaVersion>SCHEMA)throw new Error('备份来自更新的版本，请先联网更新应用');return}
+      if(!head){head=o;if(o.schemaVersion>BACKUP_SCHEMA)throw new Error('备份来自更新的版本，请先联网更新应用');return}
       if(o.store==='photos'&&(head.schemaVersion??0)<4)return;
       if(!STORES.includes(o.store)||!o.value?.id)throw bad();data[o.store].push(o.value)};
     const reader=file.stream().pipeThrough(new TextDecoderStream()).getReader();

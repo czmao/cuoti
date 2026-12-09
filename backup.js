@@ -1,15 +1,35 @@
-// 单一主帐号使用固定的备份文件。
 const GitBackup=(()=>{
-  const api='https://api.github.com/repos/czmao/cuoti';
-  const branch='cuoti-backup';
-  const file='/contents/backups/'+OWNER_ACCOUNT+'.jsonl';
-  const tokenName='cuoti.githubToken';
+  const destinationKey=accountSettingKey('githubBackup');
+  const tokenKey=accountSettingKey('githubToken');
+  const encodePath=value=>value.split('/').map(encodeURIComponent).join('/');
 
-  async function request(path,{token,method='GET',body,accept='application/vnd.github+json'}={}){
+  function normalize({repository,branch,path}){
+    repository=repository.trim();branch=branch.trim();path=path.trim();
+    const repoName=repository.split('/')[1];
+    if(!/^[\w-]+\/[\w.-]+$/.test(repository)||repoName==='.'||repoName==='..')throw new Error('仓库请填「所有者/仓库名」');
+    if(!branch||branch.startsWith('-')||branch==='@'||branch.includes('..')||branch.includes('@{')||branch.endsWith('.')||
+      /[\s~^:?*\[\\\x00-\x1f\x7f]/.test(branch)||branch.split('/').some(part=>!part||part.startsWith('.')||part.endsWith('.lock')))
+      throw new Error('请填写有效的 GitHub 分支名');
+    if(/[\\\x00-\x1f\x7f]/.test(path)||path.split('/').some(part=>!part||part==='.'||part==='..'))
+      throw new Error('请填写仓库内的文件路径，例如 backups/admin.jsonl');
+    return {repository,branch,path};
+  }
+
+  function destination(){
+    try{return normalize(JSON.parse(localStorage.getItem(destinationKey)))}catch{return null}
+  }
+
+  function target(){
+    const saved=destination();
+    if(!saved)throw new Error('请先保存 GitHub 备份位置');
+    return {...saved,file:'/contents/'+encodePath(saved.path)};
+  }
+
+  async function request(target,path,{token,method='GET',body,accept='application/vnd.github+json'}={}){
     const headers={Accept:accept};
     if(token)headers.Authorization='Bearer '+token;
     if(body)headers['Content-Type']='application/json';
-    return fetch(api+path,{method,headers,body:body&&JSON.stringify(body),cache:'no-store',redirect:'error'});
+    return fetch('https://api.github.com/repos/'+encodePath(target.repository)+path,{method,headers,body:body&&JSON.stringify(body),cache:'no-store',redirect:'error'});
   }
 
   function check(response){
@@ -22,21 +42,22 @@ const GitBackup=(()=>{
     throw new Error('GitHub 请求失败（'+status+'）');
   }
 
-  async function getFile(file,token){
-    const response=await request(file+'?ref='+branch,{token,accept:'application/vnd.github.object+json'});
+  async function getFile(target,token){
+    const response=await request(target,target.file+'?ref='+encodeURIComponent(target.branch),{token,accept:'application/vnd.github.object+json'});
     if(response.status===404)return null;
     const result=await check(response).json();
     if(result.type!=='file'||!result.sha)throw new Error('GitHub 备份路径上有其他内容');
     return result;
   }
 
-  async function ensureBranch(token){
-    const ref='/git/ref/heads/'+branch;
-    const existing=await request(ref,{token});
+  async function ensureBranch(target,token){
+    const ref='/git/ref/heads/'+encodePath(target.branch);
+    const existing=await request(target,ref,{token});
     if(existing.status!==404){check(existing);return}
-    const main=await check(await request('/git/ref/heads/main',{token})).json();
-    const created=await request('/git/refs',{token,method:'POST',body:{ref:'refs/heads/'+branch,sha:main.object.sha}});
-    if((created.status===409||created.status===422)&&(await request(ref,{token})).ok)return;
+    const repo=await check(await request(target,'',{token})).json();
+    const base=await check(await request(target,'/git/ref/heads/'+encodePath(repo.default_branch),{token})).json();
+    const created=await request(target,'/git/refs',{token,method:'POST',body:{ref:'refs/heads/'+target.branch,sha:base.object.sha}});
+    if((created.status===409||created.status===422)&&(await request(target,ref,{token})).ok)return;
     check(created);
   }
 
@@ -47,27 +68,34 @@ const GitBackup=(()=>{
   }
 
   return {
-    token:()=>localStorage.getItem(tokenName)||'',
-    saveToken(token){localStorage.setItem(tokenName,token)},
-    clearToken(){localStorage.removeItem(tokenName)},
+    destination,
+    saveDestination(fields){
+      const saved=normalize(fields);
+      localStorage.setItem(destinationKey,JSON.stringify(saved));
+      return saved;
+    },
+    token:()=>localStorage.getItem(tokenKey)||'',
+    saveToken(token){localStorage.setItem(tokenKey,token)},
+    clearToken(){localStorage.removeItem(tokenKey)},
     async save(){
+      const selected=target();
       const token=GitBackup.token();
       if(!token)throw new Error('请先保存 GitHub 令牌');
-      const previous=await getFile(file,token);
+      const previous=await getFile(selected,token);
       const content=base64(new Uint8Array(await (await DB.dump()).arrayBuffer()));
-      if(!previous)await ensureBranch(token);
-      const result=await request(file,{token,method:'PUT',body:{
-        branch,message:'Update cuoti backup',content,sha:previous?.sha
+      if(!previous)await ensureBranch(selected,token);
+      const result=await request(selected,selected.file,{token,method:'PUT',body:{
+        branch:selected.branch,message:'Update cuoti backup',content,sha:previous?.sha
       }});
-      if(result.status===422&&(await getFile(file,token))?.sha!==previous?.sha)throw new Error('其他设备已更新备份，请检查后再试');
+      if(result.status===422&&(await getFile(selected,token))?.sha!==previous?.sha)throw new Error('其他设备已更新备份，请检查后再试');
       check(result);
     },
     async load(){
-      let entry=await getFile(file);
-      const earlierId=localStorage.getItem('cuoti.backupId');
-      if(!entry&&earlierId!==OWNER_ACCOUNT&&/^[a-z0-9_-]{1,64}$/.test(earlierId??''))entry=await getFile('/contents/backups/'+earlierId+'.jsonl');
-      if(!entry)throw new Error('这个仓库还没有主帐号的错题备份');
-      const response=check(await request('/git/blobs/'+entry.sha,{accept:'application/vnd.github.raw+json'}));
+      const selected=target();
+      let entry=await getFile(selected),token;
+      if(!entry&&(token=GitBackup.token()))entry=await getFile(selected,token);
+      if(!entry)throw new Error('保存的位置还没有错题备份');
+      const response=check(await request(selected,'/git/blobs/'+encodeURIComponent(entry.sha),{token,accept:'application/vnd.github.raw+json'}));
       return response.blob();
     }
   };
