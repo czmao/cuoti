@@ -2,6 +2,9 @@ const GitBackup=(()=>{
   const destinationKey=accountSettingKey('githubBackup');
   const tokenKey=accountSettingKey('githubToken');
   const encodePath=value=>value.split('/').map(encodeURIComponent).join('/');
+  const fixedDestination=OWNER_ACCOUNT==='admin'?Object.freeze({
+    repository:'czmao/cuoti',branch:'cuoti-backup',path:'backups/admin.jsonl'
+  }):null;
 
   function normalize({repository,branch,path}){
     repository=repository.trim();branch=branch.trim();path=path.trim();
@@ -16,6 +19,7 @@ const GitBackup=(()=>{
   }
 
   function destination(){
+    if(fixedDestination)return fixedDestination;
     try{return normalize(JSON.parse(localStorage.getItem(destinationKey)))}catch{return null}
   }
 
@@ -50,6 +54,15 @@ const GitBackup=(()=>{
     return result;
   }
 
+  async function getPublicBackup(target){
+    const url='https://raw.githubusercontent.com/'+encodePath(target.repository)+'/refs/heads/'+
+      encodePath(target.branch)+'/'+encodePath(target.path);
+    try{
+      const response=await fetch(url,{cache:'no-store',redirect:'error'});
+      return response.ok?response.blob():null;
+    }catch{return null}
+  }
+
   async function ensureBranch(target,token){
     const ref='/git/ref/heads/'+encodePath(target.branch);
     const existing=await request(target,ref,{token});
@@ -68,8 +81,9 @@ const GitBackup=(()=>{
   }
 
   return {
-    destination,
+    destination,fixedDestination,
     saveDestination(fields){
+      if(fixedDestination)return fixedDestination;
       const saved=normalize(fields);
       localStorage.setItem(destinationKey,JSON.stringify(saved));
       return saved;
@@ -92,9 +106,17 @@ const GitBackup=(()=>{
     },
     async load(){
       const selected=target();
-      let entry=await getFile(selected),token;
+      let entry,token,lookupError;
+      try{entry=await getFile(selected)}catch(error){
+        if(!fixedDestination)throw error;
+        lookupError=error;
+      }
+      if(!entry&&fixedDestination){
+        const backup=await getPublicBackup(selected);
+        if(backup)return backup;
+      }
       if(!entry&&(token=GitBackup.token()))entry=await getFile(selected,token);
-      if(!entry)throw new Error('保存的位置还没有错题备份');
+      if(!entry)throw lookupError??new Error('这个位置还没有错题备份');
       const response=check(await request(selected,'/git/blobs/'+encodeURIComponent(entry.sha),{token,accept:'application/vnd.github.raw+json'}));
       return response.blob();
     }

@@ -37,7 +37,7 @@ IndexedDB 数据库名 `cuoti`，当前版本 8。时间为 ISO 字符串。
 
 - `rewards` 保存小鱼干和好感度 `{id: 'fish', period, spent, affection}`。本期练习做对加 1、做错扣 1。每喂一次猫，`spent` 加 1，`affection` 加 5。余额为负时清零会开启新的一期，保留好感度和历史作答。
 - 备份包括帐号资料、原题、作答结果、分析、练习、分类、小鱼干和好感度。JSONL 第一行含帐号资料和版本信息，之后每行是 `{store, value}`。备份格式仍为版本 7，分类的备份主键仍用科目，恢复时转换成本地的帐号分类主键。
-- GitHub 仓库、分支和文件路径在设置中填写。备份位置、AI 接口配置和 GitHub 令牌按帐号存于当前浏览器的 `localStorage`，换设备时需重新配置。
+- `admin` 固定使用 `czmao/cuoti` 的 `cuoti-backup` 分支下的 `backups/admin.jsonl`。可配置的备份位置、AI 接口配置和 GitHub 令牌按帐号存于当前浏览器的 `localStorage`。
 - 写入需要对所填仓库有 `Contents: Read and write` 权限的细粒度 GitHub 令牌。公开备份可直接读取。备份含裁剪后的头像和题目配图，不含凭据或整页照片。
 
 ## 以后扩展

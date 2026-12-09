@@ -417,7 +417,7 @@ practiceHistory(){
 },
 set(){
   const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c.base;
-  const backup=GitBackup.destination()||{};
+  const backup=GitBackup.destination()||{},fixedBackup=!!GitBackup.fixedDestination;
   return `<h2 class="view-heading">设置</h2><div class="settings-grid"><div class="card">
   <details class="settings-config"><summary>AI 接口</summary>
     <label>服务商<select id="preset"><option value="">自定义</option>${Object.entries(PROVIDERS).map(([url,name])=>`<option value="${url}" ${url===preset?'selected':''}>${name}</option>`).join('')}</select></label>
@@ -429,11 +429,11 @@ set(){
   <div class="card">
   <details class="settings-config"><summary>GitHub 备份</summary>
     <div class="backup-location">
-      ${field('backupRepository','仓库（所有者/仓库名）',backup.repository)}
-      ${field('backupBranch','分支',backup.branch)}
-      ${field('backupPath','文件路径',backup.path)}
+      ${field('backupRepository',fixedBackup?'仓库':'仓库（所有者/仓库名）',backup.repository,fixedBackup)}
+      ${field('backupBranch','分支',backup.branch,fixedBackup)}
+      ${field('backupPath','文件路径',backup.path,fixedBackup)}
     </div>
-    <div class="row settings-actions"><span id="backupLocationStatus" class="sub" role="status"></span><button data-a="saveBackupLocation">保存位置</button></div>
+    ${fixedBackup?'':`<div class="row settings-actions"><span id="backupLocationStatus" class="sub" role="status"></span><button data-a="saveBackupLocation">保存位置</button></div>`}
     <p class="sub">公开仓库的备份可公开读取。备份含头像和题目配图。</p>
     <div class="settings-token-row">
       <label for="githubToken"><span>GitHub 令牌</span><span class="settings-token-note">（仅存此浏览器）</span></label>
