@@ -218,17 +218,30 @@ const item=(m,progress)=>`<div class="card mistake-card">
 
 function mistakeGroups(mistakes){
   const progress=pointProgress(subj,S.mistakes,S.attempts),groups=new Map();
+  const open=new Set([...$('main').querySelectorAll('details[open][data-subject]')]
+    .filter(group=>group.dataset.subject===subj)
+    .map(group=>topicKey(group.dataset.category,group.dataset.point??'')));
   for(const m of mistakes){
-    const name=category(subj,m.point)||'待分类';
+    const name=category(subj,m.point);
     if(!groups.has(name))groups.set(name,new Map());
     const topics=groups.get(name);
     if(!topics.has(m.point))topics.set(m.point,[]);
     topics.get(m.point).push(m);
   }
-  return [...groups].sort(([a],[b])=>a.localeCompare(b,'zh')).map(([name,topics])=>`<section class="mistake-category"><h3>${esc(name)}</h3>${[...topics].map(([point,items])=>{
-    const status=progress.get(point);
-    return `<section class="mistake-group"><div class="row group-heading"><h4>${esc(point||'知识点待标注')}</h4></div>${items.sort(sortByLevel).map(m=>item(m,status)).join('')}</section>`;
-  }).join('')}</section>`).join('');
+  return [...groups].sort(([a],[b])=>(a||'待分类').localeCompare(b||'待分类','zh')).map(([name,topics])=>{
+    const content=[...topics].map(([point,items])=>{
+      const status=progress.get(point);
+      const cards=items.sort(sortByLevel).map(m=>item(m,status)).join('');
+      if(!point)return `<section class="mistake-group"><h4 class="group-heading">知识点待标注</h4>${cards}</section>`;
+      return `<details class="mistake-group" data-subject="${esc(subj)}" data-category="${esc(name)}" data-point="${esc(point)}" ${open.has(topicKey(name,point))?'open':''}>
+        <summary><h4>${esc(point)}</h4></summary>${cards}
+      </details>`;
+    }).join('');
+    if(!name)return `<section class="mistake-category"><h3>待分类</h3>${content}</section>`;
+    return `<details class="mistake-category" data-subject="${esc(subj)}" data-category="${esc(name)}" ${open.has(topicKey(name,''))?'open':''}>
+      <summary><h3>${esc(name)}</h3></summary>${content}
+    </details>`;
+  }).join('');
 }
 
 function demoMistakeStatuses(){
@@ -294,7 +307,7 @@ book(){
     </label>
     <span class="sub scan-status" role="status">${scanning?'识别中…':''}</span>
   </div></section>
-  <section aria-label="已保存的错题">${picker()}${mistakes.length?`<div class="row card-actions"><button data-a="tidy">整理分类</button>${Object.keys(S.tax[subj]?.category||{}).length?'<button data-a="untidy">撤销分类</button>':''}</div>${mistakeGroups(mistakes)}`:'<p class="sub empty-book">暂无错题</p>'}</section></div>`;
+  <section aria-label="已保存的错题">${picker()}${mistakes.length?`<div class="row card-actions"><button data-a="tidy">整理分类</button></div>${mistakeGroups(mistakes)}`:'<p class="sub empty-book">暂无错题</p>'}</section></div>`;
 },
 practice(){
   const p=latest(),{list,progress}=practicePlan(subj,S.mistakes,S.attempts);
@@ -553,7 +566,6 @@ async tidy(){const s=subj,points=[...new Set([...knownPoints()[s],...S.attempts.
   const alias=Object.fromEntries(Object.entries(old.alias).map(([k,v])=>[k,map[v]||v]));
   for(const x of merges)alias[x.from]=x.to;
   await DB.put({taxonomy:[{id:s,alias,category:{...old.category,...Object.fromEntries(items.map(x=>[x.to,x.category]))},model:AI.config.model,updatedAt:new Date().toISOString()}]});await reload()},
-async untidy(){if(!confirm('撤销这一科的归并和大类？'))return false;await DB.put({taxonomy:[{id:subj,alias:{},category:{},updatedAt:new Date().toISOString()}]});await reload()},
 right:v=>record(v,true),wrong:v=>record(v,false),
 async cfg(){const c={base:$('base').value.trim(),model:$('model').value.trim(),key:$('key').value.trim()};
   $('aiStatus').textContent='';
