@@ -20,7 +20,7 @@ IndexedDB 数据库名 `cuoti`。时间为 ISO 字符串。
   - 练习结果的 `fishPeriod` 对应小鱼干结算期，旧记录默认为第 0 期。
 
 ## 分析层（可删除、可用新模型重做）
-- analyses：id(同原题 id), subject, category(按题目内容分的大类), point(具体知识点), tags(内容标签), level(原题分级), starred(原题星标), correctAnswer, by(ai|user), model, updatedAt
+- analyses：id(同原题 id), subject, category(按题目内容分的大类), point(具体知识点), tags(内容标签), level(原题分级), starred(原题星标), correctAnswer, pitfall?(易错点，可空), by(ai|user), model, updatedAt
 - practices：id, subject, createdAt, model, mistakeIds(依据的原题), items[{id, question, point, shortAnswer?, process?}]。出题只保存题面和知识点，查看答案或过程后分别保存对应内容。旧版 `answer` 字段用于读取历史答案。
 
 - taxonomy 分类：id(科目), alias{原名称:归并名}, category{知识点:大类}。读取时套用，不改原记录

@@ -220,15 +220,13 @@ img.q{display:block;width:auto;height:auto;max-width:100%;max-height:min(62vh,62
 .review-editor,.review-photo,.scan-card,.book-layout>section,.settings-grid>.card{min-width:0}
 .review-intro h2{margin:0 0 4px;font-size:22px}
 .review-photo{margin:0 0 12px}
-.review-photo>summary,.review-details>summary{color:var(--ac);font-size:15px;font-weight:650}
+.review-photo>summary,.review-details>summary,.question-pitfall>summary{color:var(--ac);font-size:15px;font-weight:650}
 .review-select{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:start;gap:8px;min-height:44px;cursor:pointer}
 .review-select input{margin-top:2px}
 .review-question-text{font-weight:500}
-.review-details>summary{width:max-content;max-width:100%;margin-top:4px}
+.review-details>summary,.question-pitfall>summary{width:max-content;max-width:100%;margin-top:4px}
 .review-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:0 12px}
-.review-fields .full-width{grid-column:1/-1}
-.review-fields textarea[data-k=question]{min-height:110px}
-.review-fields textarea:not([data-k=question]){min-height:64px}
+.review-details textarea[data-k=question]{min-height:110px}
 .review-actions{position:sticky;bottom:env(safe-area-inset-bottom,0px);gap:10px;padding:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);z-index:2}
 .view-heading{margin:0 0 16px;font-size:24px;line-height:1.4}
 h3{margin:0 0 8px;font-size:20px;line-height:1.4}

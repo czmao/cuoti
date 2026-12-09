@@ -59,7 +59,7 @@ async function reload(){
   const mistakes=questions.map(q=>{
     const a=by.get(q.id)||{},subject=a.subject||'math',point=name(subject,a.point)||'';
     if(!q.deletedAt&&point&&a.category&&!categories.has(topicKey(subject,point)))categories.set(topicKey(subject,point),a.category);
-    return {id:q.id,subject,question:q.text,diagrams:q.diagrams||[],wrongAnswer:q.studentAnswer,correctAnswer:a.correctAnswer||'',point,tags:cleanTags(a.tags),level:mistakeLevel(a.level),starred:!!a.starred,createdAt:q.createdAt,deletedAt:q.deletedAt};
+    return {id:q.id,subject,question:q.text,diagrams:q.diagrams||[],pitfall:a.pitfall,point,tags:cleanTags(a.tags),level:mistakeLevel(a.level),starred:!!a.starred,createdAt:q.createdAt,deletedAt:q.deletedAt};
   });
   S={tax,analyses,practices,attempts,profile,categories,mistakes,fish,affection};
 }
@@ -176,10 +176,14 @@ function useProfileAvatar(avatar){
 function questionDiagrams(diagrams=[],draftIndex){
   return diagrams.length?`<div class="question-diagrams">${diagrams.map((src,index)=>`<figure><img src="${esc(src)}" alt="题目配图 ${index+1}" loading="lazy">${draftIndex===undefined?'':`<button data-a="removeDiagram" data-v="${draftIndex}:${index}" aria-label="移除配图 ${index+1}">移除</button>`}</figure>`).join('')}</div>`:'';
 }
+function questionPitfall(value){
+  const text=typeof value==='string'?value.trim():'';
+  return text?`<details class="question-pitfall"><summary>易错点</summary><div class="pre">${esc(text)}</div></details>`:'';
+}
 const item=m=>`<div class="card"><div class="pre">${esc(m.question)}</div>
 ${questionDiagrams(m.diagrams)}
 ${m.tags.length?`<ul class="topic-tags" aria-label="题目标签">${m.tags.map(tag=>`<li>${esc(tag)}</li>`).join('')}</ul>`:''}
-<details><summary>答案</summary><div class="pre">我的答案：${esc(m.wrongAnswer)}\n正确答案：${esc(m.correctAnswer)}</div></details>
+${questionPitfall(m.pitfall)}
 <div class="row card-actions"><label class="row level-control">分级<select data-level="${esc(m.id)}">${levels(m.level)}</select></label><button class="star-button" aria-pressed="${m.starred}" data-a="star" data-v="${esc(m.id)}">${m.starred?'★ 已标星':'☆ 标星'}</button><button data-a="del" data-v="${esc(m.id)}">删除</button></div></div>`;
 
 function mistakeGroups(mistakes){
@@ -205,10 +209,11 @@ function reviewCard(q,i){return `<article class="card" data-n="${i}">
     <span class="question-number">${i+1}.</span><span class="pre review-question-text">${esc(reviewText(q.question))}</span>
   </label>
   ${q.dupOf?`<div class="sub">疑似重复，保存后记为再次做错。已有题目：${esc(find(q.dupOf)?.question)}</div><label class="row check-row"><input type="checkbox" data-k="isNew" ${q.isNew?'checked':''}> 保存为新题</label>`:''}
+  ${questionPitfall(q.pitfall)}
   <details class="review-details"><summary>核对详情</summary>
     <label>科目<select data-k="subject"><option value="">其他科目（暂未开通）</option>${Object.entries(SUBJECTS).map(([k,v])=>`<option value="${k}" ${k===q.subject?'selected':''}>${v.name}</option>`).join('')}</select></label>
     <div class="review-fields"><label>大类<input data-k="category" value="${esc(q.category)}"></label><label>分级<select data-k="level">${levels(q.level)}</select></label></div>
-    <div class="review-fields">${[['question','题目'],['wrongAnswer','我的答案'],['correctAnswer','正确答案']].map(([k,l])=>`<label class="${k==='question'?'full-width':''}">${l}<textarea data-k="${k}">${esc(q[k])}</textarea></label>`).join('')}</div>
+    <label>题目<textarea data-k="question">${esc(q.question)}</textarea></label>
     ${questionDiagrams(q.diagrams,i)}
     <div class="review-fields"><label>知识点<input data-k="point" value="${esc(q.point)}"></label><label>标签（用逗号分开）<input data-k="tagText" value="${esc(q.tagText)}"></label></div>
   </details></article>`}
@@ -466,7 +471,7 @@ async keepAll(){const chosen=draft.items.filter(q=>q.keep);
     }
   }
   await DB.put({attempts:repeats,questions:rows.map(({c,id})=>({id,text:c.question.trim(),diagrams:c.diagrams,studentAnswer:c.wrongAnswer.trim(),source:'photo',createdAt:now,deletedAt:null,history:[]})),
-    analyses:rows.map(({c,id})=>analysis(id,{subject:c.subject,category:c.category.trim(),point:c.point.trim(),tags:cleanTags(c.tagText.split(/[,，、\n]+/)),level:mistakeLevel(c.level),correctAnswer:c.correctAnswer.trim(),by:'ai',model:draft.model}))});
+    analyses:rows.map(({c,id})=>analysis(id,{subject:c.subject,category:c.category.trim(),point:c.point.trim(),tags:cleanTags(c.tagText.split(/[,，、\n]+/)),level:mistakeLevel(c.level),correctAnswer:c.correctAnswer.trim(),pitfall:c.pitfall,by:'ai',model:draft.model}))});
   subj=chosen[0].subject;draft=null;await reload();scrollTo(0,0);alert([rows.length?`新增 ${rows.length} 道题`:'',repeats.length?`记录 ${repeats.length} 道重复错题`:''].filter(Boolean).join('，'))},
 async del(v){if(!confirm('删除这道错题？'))return false;
   await DB.put({questions:[{...await DB.get('questions',v),deletedAt:new Date().toISOString()}]});await reload()},
