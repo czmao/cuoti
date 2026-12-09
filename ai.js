@@ -65,11 +65,13 @@ figureBoxes 只标出解题所需的非文字配图，例如几何图、必须�
     return (r.items||[]).filter(x=>points.includes(x.from)&&x.to).map(x=>({from:x.from,to:String(x.to).trim(),category:String(x.category??'').trim()}));
   },
   async makePractice(subject,mistakes,limit,known,mastered){
-    const data=mistakes.map((m,i)=>({序号:i+1,知识点:m.point,题目:m.question}));
+    const data=mistakes.map((m,i)=>({序号:i+1,知识点:m.point,题目:m.question,易错点:m.pitfall||undefined}));
     const tagging=mistakes.some(m=>!m.point)?
       `只给没有知识点的原错题标注知识点，能匹配时沿用已有名称：${known.join('、')||'暂无'}。已掌握、不要出题的知识点：${mastered.join('、')||'暂无'}。`:
       '原错题已有知识点，tags 返回 []。';
-    const text=await AI.chat(`按${subject.name}错题的复习需要出 0 至 ${limit} 道同类型练习。原错题按加入时间从新到旧排列，优先考查靠前的题。几道原错题考查同一种能力时，优先用一道同类练习覆盖。只出确实需要的题，没有适合的题时返回 items:[]。难度适合小升初，只用纯文字能表达的题。本科出题要求：${subject.rule}。知识点划分方式：${subject.point}。${tagging}每道练习的 point 必须与某道原错题已有或新标注的知识点完全一致。原错题：${JSON.stringify(data)}
+    const text=await AI.chat(`按${subject.name}错题的复习需要出 0 至 ${limit} 道同类型练习。原错题按加入时间从新到旧排列，优先考查靠前的题。
+每道练习以原错题为依据，复测同一个核心知识点和易错类型。常考易错变式只在这个考点内选，做对这道练习应能说明学生掌握了原错题所考查的能力。几道原错题考查同一种能力时，优先用一道同类练习覆盖。只出确实需要的题，没有适合的题时返回 items:[]。
+难度适合小升初，只用纯文字能表达的题。本科出题要求：${subject.rule}。知识点划分方式：${subject.point}。${tagging}每道练习的 point 必须与它所依据的原错题已有或新标注的知识点完全一致。原错题：${JSON.stringify(data)}
 这是出题阶段。q 只写完整题面（包括必要材料和选项），不要写答案、解题过程、解析、提示，也不要标注正确选项。只返回 JSON：{"items":[{"q":"纯题面","point":"知识点"}],"tags":[{"n":错题序号,"point":"知识点"}]}`);
     const r=AI.parse(text);
     if(!Array.isArray(r?.items))throw new Error('题目格式有误，请重试');

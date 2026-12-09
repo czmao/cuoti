@@ -154,20 +154,24 @@ function promotePracticeMistakes(tx,attempt){
   taxonomy.onsuccess=()=>{
     const alias=taxonomy.result?.alias??{};
     const name=point=>alias[point]||point;
-    const point=name(attempt.point);
-    const samePoint=row=>row.subject===attempt.subject&&row.point&&name(row.point)===point;
+    const current={...attempt,point:name(attempt.point)};
     const history=tx.objectStore('attempts').getAll();
     history.onsuccess=()=>{
-      const wrong=history.result.filter(row=>row.practiceId&&row.itemId&&row.correct===false&&samePoint(row));
+      const wrong=history.result.filter(row=>row.subject===attempt.subject&&row.practiceId&&row.itemId&&row.correct===false)
+        .map(row=>({...row,point:name(row.point)}));
       if(wrong.length<2)return;
       const analyses=tx.objectStore('analyses'),questions=tx.objectStore('questions');
       const related=analyses.getAll();
       related.onsuccess=()=>{
         for(const analysis of related.result){
-          if(!samePoint(analysis)||analysis.level==='high')continue;
+          const source={...analysis,point:name(analysis.point)};
+          if(analysis.level==='high'||!answerAppliesToQuestion(current,source))continue;
           const original=questions.get(analysis.id);
           original.onsuccess=()=>{
-            if(original.result&&!original.result.deletedAt)analyses.put({...analysis,level:'high',updatedAt:attempt.createdAt});
+            if(!original.result||original.result.deletedAt)return;
+            source.createdAt=original.result.createdAt;
+            if(wrong.filter(row=>answerAppliesToQuestion(row,source)).length>=2)
+              analyses.put({...analysis,level:'high',updatedAt:attempt.createdAt});
           };
         }
       };

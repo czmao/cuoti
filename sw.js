@@ -1,6 +1,6 @@
-const CACHE='cuoti-v18',FILES=['./','index.html','subjects.js','db.js?v=15','avatar.js','camera.js','diagrams.js','backup.js?v=18','ai.js?v=15','dedup.js','path.js?v=16','pet.js','pet-feed.png','app.js?v=18','manifest.json','icon.png'];
+const CACHE='cuoti-v25',FILES=['./','index.html','subjects.js?v=21','db.js?v=21','avatar.js','camera.js','diagrams.js','backup.js?v=18','ai.js?v=19','dedup.js','path.js?v=25','pet.js','pet-feed.png','app.js?v=25','manifest.json','icon.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES))));
-self.addEventListener('activate',e=>e.waitUntil(Promise.all(['cuoti-v3','cuoti-v4','cuoti-v5','cuoti-v6','cuoti-v7','cuoti-v8','cuoti-v9','cuoti-v10','cuoti-v11','cuoti-v12','cuoti-v13','cuoti-v14','cuoti-v15','cuoti-v16','cuoti-v17'].map(name=>caches.delete(name)))));
+self.addEventListener('activate',e=>e.waitUntil(Promise.all(['cuoti-v3','cuoti-v4','cuoti-v5','cuoti-v6','cuoti-v7','cuoti-v8','cuoti-v9','cuoti-v10','cuoti-v11','cuoti-v12','cuoti-v13','cuoti-v14','cuoti-v15','cuoti-v16','cuoti-v17','cuoti-v18','cuoti-v19','cuoti-v20','cuoti-v21','cuoti-v22','cuoti-v23','cuoti-v24'].map(name=>caches.delete(name)))));
 // 有网时取最新版本，断网时用缓存；AI 请求不经过缓存
 self.addEventListener('fetch',e=>{
   const r=e.request;

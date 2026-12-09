@@ -14,24 +14,24 @@ IndexedDB 数据库名 `cuoti`，当前版本 8。时间为 ISO 字符串。
   - 新题由照片识别。整页照片只在识别和核对期间使用，保存题目文字和核对后保留的配图。
   - `diagrams` 最多 4 张，只裁剪解题所需的区域。最长边为 800 像素，使用 PNG、WebP 或 JPEG，删除原题时移除配图。
   - 已保存的题目只可删除。旧版手动录入和历史修改记录仍可读取和恢复
-- attempts 作答结果：id(practiceId_itemId), practiceId, itemId, subject, point, correct, createdAt
+- attempts 作答结果：id(practiceId_itemId), practiceId, itemId, subject, point, questionIds?(关联的原题 ID), correct, createdAt
   - 同一道题再次做错时记一条：questionId, correct=false（不新增原题）
   - 已提交的练习结果保持原记录。练习错题历史显示做错时对应的题目和参考答案，删除会移除这次作答结果，重新计算原题的掌握状态。
   - 练习结果的 `fishPeriod` 对应小鱼干结算期，旧记录默认为第 0 期。
 
 ## 分析层（可删除、可用新模型重做）
 - analyses：id(同原题 id), subject, category(按题目内容分的大类), point(具体知识点), tags(内容标签), level(原题分级), starred(原题星标), correctAnswer, pitfall?(易错点，可空), by(ai|user), model, updatedAt
-- practices：id, subject, createdAt, model, mistakeIds(依据的原题), items[{id, question, point, shortAnswer?, process?}]。出题只保存题面和知识点，查看答案或过程后分别保存对应内容。旧版 `answer` 字段用于读取历史答案。
+- practices：id, subject, createdAt, model, mistakeIds(参考的原题), items[{id, question, point, questionIds?, shortAnswer?, process?}]。出题保存题面、知识点和关联原题 ID，查看答案或过程后分别保存对应内容。旧版 `answer` 字段用于读取历史答案。
 
 - taxonomy 分类：id(帐号 ID 与科目的组合), subject, alias{原名称:归并名}, category{知识点:大类}。读取时套用，不改原记录。
 
 重做分析时只覆盖 analyses，建议跳过 by=user 的记录。
 
-原题的练习状态按科目和知识点从原题及作答结果计算。连续做对三次即掌握，新练习跳过已经掌握的知识点。已掌握后同类题再做错，连续正确数清零。练习题本身只有作答对错，分级与星标只存于原题。
+练习状态根据每道原题的关联作答计算。普通和低优先级原题做对一次即掌握，最高优先级需连续做对两次。后续出题跳过已掌握的原题，相关练习做错时连续正确数清零。没有关联原题 ID 的旧练习按同科目、同知识点归入当时已加入的原题。
 
-原题默认中级。记录一次做错的练习时，如果同科目、同知识点的练习错题累计达到两次，相关原题自动升到最高级。重复上传原题的记录不计入练习错题次数，改级仍可手动操作。
+原题默认中级。关联练习累计做错两次时，原题自动升到最高级。重复上传原题的记录不计入练习错题次数，改级仍可手动操作。
 
-每组练习参考本科目最近加入的最多 8 道可练错题，同一时间加入的题按分级、薄弱程度排序。生成题数最多为 5 道，也不会超过这组参考错题的数量。
+每组最多出 4 道，参考最近加入的最多 8 道可练错题。同一时间加入的题按分级、薄弱程度排序，生成题数也不会超过参考错题的数量。
 
 ## GitHub 备份
 

@@ -1,35 +1,55 @@
-// 练习结果按科目和知识点汇总，等级只属于原题。
+// 练习结果关联原题，知识点用于挑选同类题和兼容旧练习。
 const MISTAKE_LEVELS={high:'重点',normal:'普通',low:'低优先'};
 const levelRank=Object.keys(MISTAKE_LEVELS);
 const mistakeLevel=level=>Object.hasOwn(MISTAKE_LEVELS,level)?level:'normal';
 
-function pointProgress(subject,mistakes,attempts){
-  const events=[
-    ...mistakes.filter(m=>m.subject===subject&&!m.deletedAt&&m.point).map(m=>({point:m.point,correct:false,at:m.createdAt})),
-    ...attempts.filter(a=>a.subject===subject&&a.point&&typeof a.correct==='boolean')
-      .map(a=>({point:a.point,correct:a.correct,at:a.createdAt,practice:!!a.practiceId}))
-  ].sort((a,b)=>a.at.localeCompare(b.at));
-  const stats=new Map();
-  for(const event of events){
-    if(!stats.has(event.point))stats.set(event.point,{wrong:0,streak:0,practiced:false});
-    const stat=stats.get(event.point);
-    if(event.correct)stat.streak++;
-    else{stat.wrong++;stat.streak=0}
-    stat.practiced||=!!event.practice;
+function answerAppliesToQuestion(answer,question){
+  if(answer.subject!==question.subject||
+    (answer.createdAt&&question.createdAt&&answer.createdAt<question.createdAt))return false;
+  if(Array.isArray(answer.questionIds))return answer.questionIds.includes(question.id);
+  if(answer.questionId)return answer.questionId===question.id;
+  return !!question.point&&answer.point===question.point;
+}
+
+function practiceProgress(subject,mistakes,attempts){
+  const originals=mistakes.filter(m=>m.subject===subject&&!m.deletedAt);
+  const byId=new Map(originals.map(m=>[m.id,m])),byPoint=new Map(),byQuestion=new Map();
+  for(const m of originals){
+    if(m.point){
+      if(!byPoint.has(m.point))byPoint.set(m.point,[]);
+      byPoint.get(m.point).push(m);
+    }
+    byQuestion.set(m.id,{wrong:1,streak:0,practiced:false,mastered:false});
   }
-  for(const stat of stats.values())stat.mastered=stat.streak>=SUBJECTS[subject].mastered;
-  return stats;
+  const answers=attempts.filter(a=>a.subject===subject&&typeof a.correct==='boolean').sort((a,b)=>sortByNewest(b,a));
+  for(const answer of answers){
+    const related=Array.isArray(answer.questionIds)?[...new Set(answer.questionIds)].map(id=>byId.get(id)):
+      answer.questionId?[byId.get(answer.questionId)]:byPoint.get(answer.point)||[];
+    for(const m of related){
+      if(!m||!answerAppliesToQuestion(answer,m))continue;
+      const stat=byQuestion.get(m.id);
+      if(answer.correct)stat.streak++;
+      else{stat.wrong++;stat.streak=0}
+      stat.practiced||=!!answer.practiceId;
+    }
+  }
+  for(const m of originals){
+    const stat=byQuestion.get(m.id);
+    stat.mastered=stat.streak>=(m.level==='high'?2:1);
+  }
+  const masteredPoints=new Set([...byPoint].filter(([,items])=>items.every(m=>byQuestion.get(m.id).mastered)).map(([point])=>point));
+  return {byQuestion,masteredPoints};
 }
 
 function sortByLevel(a,b){return levelRank.indexOf(a.level)-levelRank.indexOf(b.level)}
 function sortByNewest(a,b){return String(b.createdAt??'').localeCompare(String(a.createdAt??''))}
 
 function practicePlan(subject,mistakes,attempts){
-  const progress=pointProgress(subject,mistakes,attempts);
-  const eligible=mistakes.filter(m=>m.subject===subject&&!m.deletedAt&&!progress.get(m.point)?.mastered);
-  const score=m=>{const p=progress.get(m.point);return p?p.wrong/(1+p.streak):0};
+  const progress=practiceProgress(subject,mistakes,attempts);
+  const eligible=mistakes.filter(m=>progress.byQuestion.get(m.id)?.mastered===false);
+  const score=m=>{const p=progress.byQuestion.get(m.id);return p.wrong/(1+p.streak)};
   const list=eligible.sort((a,b)=>
     sortByNewest(a,b)||sortByLevel(a,b)||score(b)-score(a)
   ).slice(0,8);
-  return {list,progress,limit:Math.min(5,list.length)};
+  return {list,progress,limit:Math.min(4,list.length)};
 }

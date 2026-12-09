@@ -93,6 +93,7 @@ input,select,textarea{width:100%;margin:5px 0 12px;background:#fbfcff;font-weigh
 input[type=checkbox]{width:24px;height:24px;margin:0;padding:0;flex:none;accent-color:var(--ac)}
 textarea{min-height:80px}
 button.p{background:var(--ac);border-color:var(--ac);color:var(--on-ac)}
+.practice-start-button{color:var(--ac)}
 button:disabled{opacity:.5}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 summary{min-height:44px;padding-block:8px;cursor:pointer}
@@ -199,8 +200,13 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .answer-list dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .demo-nav{padding:4px 10px;font-size:15px;color:var(--ac);font-weight:650}
 .demo-exit{display:grid;align-items:center;min-height:44px;color:var(--ac);font-size:15px;text-decoration:none;white-space:nowrap}
-.history-heading{margin:0 0 12px}
-.history-heading h2{margin:0;font-size:22px}
+.practice-history-toggle{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.practice-history-toggle[aria-expanded=true]{color:var(--ac);background:var(--ac-soft)}
+.practice-history-count{color:var(--sub);font-variant-numeric:tabular-nums}
+.practice-history-correct{color:#166547}
+.practice-history-wrong{color:#ae2c32}
+.practice-error-list{margin-bottom:14px}
+.practice-refresh{justify-content:flex-end;margin-bottom:10px}
 .mistake-category{margin:12px 0}
 .mistake-category h3{margin:0;font-size:18px;overflow-wrap:anywhere}
 .mistake-category>h3{padding-inline-start:10px;border-inline-start:3px solid var(--ac)}
@@ -321,16 +327,16 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
     <button value="cancel">取消</button>
   </form>
 </dialog>
-<script src="subjects.js"></script>
-<script src="db.js?v=15"></script>
+<script src="subjects.js?v=21"></script>
+<script src="db.js?v=21"></script>
 <script src="avatar.js"></script>
 <script src="camera.js"></script>
 <script src="diagrams.js"></script>
 <script src="backup.js?v=18"></script>
-<script src="ai.js?v=15"></script>
+<script src="ai.js?v=19"></script>
 <script src="dedup.js"></script>
-<script src="path.js?v=16"></script>
+<script src="path.js?v=25"></script>
 <script src="pet.js"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>

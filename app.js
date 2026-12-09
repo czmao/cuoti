@@ -45,6 +45,7 @@ let draft=null,scanning=false,tab='book',profileReturn='book',profileAvatarDraft
 let feedingCat=false,pendingFeeds=0,affectionBeforeFeed=null;
 let settingsReturn={tab:'book',scroll:0};
 let revealedPractice='',openProcesses=new Set();
+let generatingPractice=false,practiceView='';
 let mistakeObserver;
 let S={mistakes:[],practices:[],attempts:[],analyses:[],tax:{},profile:DEFAULT_PROFILE,fish:0,affection:0};
 const $=id=>document.getElementById(id);
@@ -92,12 +93,54 @@ async function recognize(file){
 const mine=()=>S.mistakes.filter(m=>m.subject===subj&&!m.deletedAt);
 const find=id=>S.mistakes.find(m=>m.id===id);
 const latest=()=>S.practices.filter(p=>p.subject===subj).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).pop();
-const practiceErrors=()=>S.attempts.filter(a=>a.subject===subj&&a.practiceId&&a.itemId&&a.correct===false)
-  .sort((a,b)=>String(b.createdAt??'').localeCompare(String(a.createdAt??'')));
+const practiceAttempts=()=>S.attempts.filter(a=>a.subject===subj&&a.practiceId&&a.itemId&&typeof a.correct==='boolean');
+const practiceErrors=(attempts=practiceAttempts())=>attempts.filter(a=>!a.correct).sort(sortByNewest);
+
+function groupsByTopic(items){
+  const groups=new Map();
+  for(const item of items){
+    const point=item.point||'',name=category(subj,point);
+    if(!groups.has(name))groups.set(name,new Map());
+    const topics=groups.get(name);
+    if(!topics.has(point))topics.set(point,[]);
+    topics.get(point).push(item);
+  }
+  return [...groups].sort(([a],[b])=>(a||'待分类').localeCompare(b||'待分类','zh'));
+}
+
+function practiceHistoryList(errors){
+  if(!errors.length)return '<p class="sub empty-book">暂无练习错题</p>';
+  const previous=$('practiceErrorList');
+  const open=new Set(Array.from(previous?.dataset.subject===subj?previous.querySelectorAll('details[open][data-history-group]'):[],group=>group.dataset.historyGroup));
+  const practices=new Map(S.practices.filter(p=>p.subject===subj).map(p=>[p.id,p]));
+  function historyCard(a){
+    const x=practices.get(a.practiceId)?.items.find(x=>x.id===a.itemId);
+    const answer=x?savedPracticeAnswer(x):'';
+    return `<div class="card"><div class="sub">${esc(new Date(a.createdAt).toLocaleString('zh-CN',{hour12:false}))}</div>
+      <div class="pre">${esc(x?.question||'题目内容已不可用')}</div>${answer?`<details><summary>参考答案</summary><div class="pre">${esc(answer)}</div></details>`:''}
+      <div class="row card-actions"><button data-a="deletePracticeError" data-v="${esc(a.id)}">删除</button></div>
+    </div>`;
+  }
+  function details(key,kind,heading,title,content){
+    return `<details class="${kind}" data-history-group="${esc(key)}" ${open.has(key)?'open':''}>
+      <summary><${heading}>${esc(title)}</${heading}></summary>${content}
+    </details>`;
+  }
+  return groupsByTopic(errors).map(([name,topics])=>{
+    const content=[...topics].map(([point,rows])=>details(JSON.stringify([name,point]),'mistake-group','h4',
+      point||'知识点待标注',rows.map(historyCard).join(''))).join('');
+    return details(JSON.stringify([name]),'mistake-category','h3',name||'待分类',content);
+  }).join('');
+}
+
 function practiceRows(p,progress){
   const marked=new Map(S.attempts.filter(a=>a.practiceId===p?.id&&a.itemId).map(a=>[a.itemId,a.correct]));
   return (p?.items||[]).map((item,i)=>({item,number:i+1,correct:marked.get(item.id)}))
-    .filter(({item,correct})=>typeof correct==='boolean'||!progress.get(pointName(p.subject,item.point))?.mastered);
+    .filter(({item,correct})=>{
+      if(typeof correct==='boolean')return true;
+      if(item.questionIds?.length)return item.questionIds.some(id=>progress.byQuestion.get(id)?.mastered===false);
+      return !progress.masteredPoints.has(pointName(p.subject,item.point));
+    });
 }
 
 async function savePracticeDetails(p,patches){
@@ -114,7 +157,13 @@ async function savePracticeDetails(p,patches){
 async function record(itemId,correct){
   const p=latest(),x=p?.id===revealedPractice&&p.items.find(x=>x.id===itemId);
   if(!x)throw new Error('这道练习题已不在当前练习中');
-  const recorded=await DB.recordPracticeAttempt({id:p.id+'_'+x.id,practiceId:p.id,itemId,subject:p.subject,point:x.point,correct,createdAt:new Date().toISOString()});
+  const point=pointName(p.subject,x.point);
+  const questionIds=x.questionIds||p.mistakeIds?.filter(id=>{
+    const m=find(id);
+    return m?.subject===p.subject&&m.point===point;
+  });
+  const recorded=await DB.recordPracticeAttempt({id:p.id+'_'+x.id,practiceId:p.id,itemId,subject:p.subject,point,correct,
+    ...(questionIds?.length?{questionIds}:{}),createdAt:new Date().toISOString()});
   if(recorded)fishFeedback=correct?'小鱼干 +1':'小鱼干 −1';
   await reload()
 }
@@ -223,14 +272,7 @@ function mountMistakeGroups(root,mistakes,previous){
   const prior=previous?.dataset.subject===subj?previous:null;
   const open=new Set(Array.from(prior?.querySelectorAll('details[open][data-fold]')??[],group=>group.dataset.fold));
   const counts=new Map(Array.from(prior?.querySelectorAll('[data-page]')??[],list=>[list.dataset.page,Number(list.dataset.count)]));
-  const progress=pointProgress(subj,S.mistakes,S.attempts),groups=new Map();
-  for(const m of mistakes){
-    const name=category(subj,m.point);
-    if(!groups.has(name))groups.set(name,new Map());
-    const topics=groups.get(name);
-    if(!topics.has(m.point))topics.set(m.point,[]);
-    topics.get(m.point).push(m);
-  }
+  const {byQuestion}=practiceProgress(subj,S.mistakes,S.attempts);
 
   const groupBatch=10,questionBatch=12,margin=120,loaders=new WeakMap();
   const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
@@ -290,16 +332,16 @@ function mountMistakeGroups(root,mistakes,previous){
     return group;
   }
 
-  const categories=[...groups].sort(([a],[b])=>(a||'待分类').localeCompare(b||'待分类','zh'));
+  const categories=groupsByTopic(mistakes);
   const cardTemplate=document.createElement('template');
   mountPages(root,'categories',categories,groupBatch,([categoryName,topics])=>{
     const categoryKey=JSON.stringify([categoryName]);
     return makeGroup('mistake-category','h3',categoryName||'待分类',categoryKey,!!categoryName,section=>{
       mountPages(section,categoryKey,[...topics],groupBatch,([point,items])=>{
-        const pointKey=JSON.stringify([categoryName,point]),status=progress.get(point);
+        const pointKey=JSON.stringify([categoryName,point]);
         return makeGroup('mistake-group','h4',point||'知识点待标注',pointKey,!!point,group=>{
           mountPages(group,pointKey,items,questionBatch,m=>{
-            cardTemplate.innerHTML=item(m,status);
+            cardTemplate.innerHTML=item(m,byQuestion.get(m.id));
             return cardTemplate.content.firstElementChild;
           });
         });
@@ -388,10 +430,18 @@ book(mistakes=mine()){
   <section aria-label="已保存的错题">${picker()}${mistakes.length?`<div class="row card-actions"><button data-a="tidy">整理分类</button></div><div id="mistakeGroups"></div>`:'<p class="sub empty-book">暂无错题</p>'}</section></div>`;
 },
 practice(){
-  const p=latest(),{list,progress}=practicePlan(subj,S.mistakes,S.attempts);
+  const recent=latest(),p=PRACTICE_DEMO||practiceView==='questions'?recent:null;
+  const {list,progress}=practicePlan(subj,S.mistakes,S.attempts);
+  const historyOpen=practiceView==='history';
   const visible=practiceRows(p,progress),revealed=!!p&&revealedPractice===p.id;
-  const action=list.length?`<button class="p" data-a="gen">${p?'换一组':'出题'}</button>`:`<p class="sub">${mine().length?'知识点已全部掌握':'暂无错题'}</p>`;
-  const controls=PRACTICE_DEMO?'':picker()+`<div class="card"><div class="row">${action}<button data-a="openPracticeHistory">练习错题（${practiceErrors().length}）</button></div><p class="fish-feedback" role="status">${esc(fishFeedback)}</p></div>`;
+  const action=list.length||recent||generatingPractice?`<button class="practice-start-button" data-a="openPractice" ${generatingPractice?'disabled':''}>${generatingPractice?'出题中…':'出题'}</button>`:
+    `<p class="sub">${mine().length?'知识点已全部掌握':'暂无错题'}</p>`;
+  const refresh=!PRACTICE_DEMO&&p&&list.length?`<div class="row practice-refresh"><button data-a="gen" ${generatingPractice?'disabled':''}>换一组</button></div>`:'';
+  const attempts=practiceAttempts(),errors=practiceErrors(attempts),correctCount=attempts.length-errors.length;
+  const controls=PRACTICE_DEMO?'':picker()+`<div class="card"><div class="row">${action}
+    <button id="practiceHistoryToggle" class="practice-history-toggle" data-a="togglePracticeHistory" aria-expanded="${historyOpen}" aria-controls="practiceErrorList" aria-label="查看错题，正确 ${correctCount} 题，错误 ${errors.length} 题">查看错题 <span class="practice-history-count"><span class="practice-history-correct">${correctCount}</span>/<span class="practice-history-wrong">${errors.length}</span></span></button>
+    </div><p class="fish-feedback" role="status">${esc(fishFeedback)}</p></div>
+    <section id="practiceErrorList" class="practice-error-list" data-subject="${esc(subj)}" aria-label="练习错题" ${historyOpen?'':'hidden'}>${historyOpen?practiceHistoryList(errors):''}</section>`;
   const questions=visible.map(({item:x,number,correct})=>{
     const open=revealed&&openProcesses.has(x.id);
     const checked=typeof correct==='boolean';
@@ -404,16 +454,7 @@ practice(){
     <div class="row question-heading"><h3 id="practiceAnswersTitle">答案</h3><button data-a="hidePracticeAnswers">收起答案</button></div>
     <dl class="answer-list">${visible.map(({item,number})=>`<div><dt>${number}.</dt><dd>${esc(savedPracticeAnswer(item))}</dd></div>`).join('')}</dl></section>`:
     '<div class="row practice-reveal"><button class="p" data-a="showPracticeAnswers">看答案</button></div>'):'';
-  return (PRACTICE_DEMO?demoMistakeStatuses():controls)+questions+answers;
-},
-practiceHistory(){
-  const errors=practiceErrors(),practices=new Map(S.practices.filter(p=>p.subject===subj).map(p=>[p.id,p]));
-  return `<div class="row history-heading"><h2>练习错题</h2><button data-a="closePracticeHistory">返回练习</button></div>${picker()}`+
-    (errors.length?errors.map(a=>{
-      const x=practices.get(a.practiceId)?.items.find(x=>x.id===a.itemId);
-      const answer=x?savedPracticeAnswer(x):'';
-      return `<div class="card"><div class="sub">${esc(new Date(a.createdAt).toLocaleString('zh-CN',{hour12:false}))}</div><div class="pre">${esc(x?.question||'题目内容已不可用')}</div>${answer?`<details><summary>参考答案</summary><div class="pre">${esc(answer)}</div></details>`:''}<div class="row card-actions"><button data-a="deletePracticeError" data-v="${esc(a.id)}">删除</button></div></div>`;
-    }).join(''):'<p class="sub">暂无练习错题</p>');
+  return (PRACTICE_DEMO?demoMistakeStatuses():controls)+refresh+questions+answers;
 },
 set(){
   const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c.base;
@@ -482,11 +523,10 @@ function renderPet(){
   else if(S.fish>=0&&reset.firstChild)reset.replaceChildren();
 }
 function render(){
-  const activeTab=tab==='practiceHistory'?'practice':tab;
   const previous=$('mistakeGroups'),mistakes=tab==='book'&&!draft?mine():[];
   mistakeObserver?.disconnect();
   mistakeObserver=null;
-  $('nav').innerHTML=DEMO?`<span class="demo-nav">${BOOK_DEMO?'错题本演示':'练习演示'}</span>`:Object.entries(TABS).map(([k,v])=>`<button class="${k===activeTab?'on':''}" data-a="tab" data-v="${k}" ${k===activeTab?'aria-current="page"':''}>${v}</button>`).join('');
+  $('nav').innerHTML=DEMO?`<span class="demo-nav">${BOOK_DEMO?'错题本演示':'练习演示'}</span>`:Object.entries(TABS).map(([k,v])=>`<button class="${k===tab?'on':''}" data-a="tab" data-v="${k}" ${k===tab?'aria-current="page"':''}>${v}</button>`).join('');
   $('settingsToggle').hidden=DEMO||tab==='set';
   $('settingsBack').hidden=tab!=='set';
   renderIdentity();$('main').innerHTML=views[tab](mistakes);
@@ -532,7 +572,7 @@ function photoPreview(image){
 const acts={
 openCamera(){openScanCamera();return false},
 tab(v){
-  if(v!=='set'){tab=v;return}
+  if(v!=='set'){if(v==='book')practiceView='';tab=v;return}
   settingsReturn={tab,scroll:scrollY};
   tab='set';render();scrollTo(0,0);
   $('settingsBack').focus({preventScroll:true});
@@ -543,17 +583,22 @@ closeSettings(){
   $('settingsToggle').focus({preventScroll:true});
   return false;
 },
-subj:v=>{subj=v},
+subj(v){if(v!==subj&&practiceView==='questions')practiceView='';subj=v},
+openPractice(){
+  if(generatingPractice)return false;
+  if(!latest())return acts.gen();
+  practiceView='questions';
+},
 async showPracticeAnswers(){
   const p=latest();
   if(!p)return false;
-  const missing=practiceRows(p,pointProgress(p.subject,S.mistakes,S.attempts)).filter(({item})=>!savedPracticeAnswer(item));
+  const missing=practiceRows(p,practiceProgress(p.subject,S.mistakes,S.attempts)).filter(({item})=>!savedPracticeAnswer(item));
   if(missing.length){
     const patches=PRACTICE_DEMO?missing.map(({item,number})=>({id:item.id,shortAnswer:DEMO_QUESTIONS[number-1].answer})):
       await AI.practiceAnswers(SUBJECTS[p.subject],missing);
     await savePracticeDetails(p,patches);
   }
-  if(tab!=='practice'||latest()?.id!==p.id)return false;
+  if(tab!=='practice'||(!PRACTICE_DEMO&&practiceView!=='questions')||latest()?.id!==p.id)return false;
   revealedPractice=p.id;openProcesses.clear();render();
   $('practiceAnswers')?.scrollIntoView({block:'nearest'});
   $('practiceAnswers')?.focus({preventScroll:true});
@@ -573,11 +618,15 @@ async togglePracticeProcess(id){
     const process=PRACTICE_DEMO?DEMO_QUESTIONS[index].process:await AI.practiceProcess(SUBJECTS[p.subject],item);
     await savePracticeDetails(p,[{id,process}]);
   }
-  if(tab!=='practice'||latest()?.id!==p.id||revealedPractice!==p.id)return false;
+  if(tab!=='practice'||(!PRACTICE_DEMO&&practiceView!=='questions')||latest()?.id!==p.id||revealedPractice!==p.id)return false;
   openProcesses.add(id);
 },
-openPracticeHistory:()=>{tab='practiceHistory';scrollTo(0,0)},
-closePracticeHistory:()=>{tab='practice';scrollTo(0,0)},
+togglePracticeHistory(){
+  practiceView=practiceView==='history'?'':'history';
+  render();
+  $('practiceHistoryToggle').focus({preventScroll:true});
+  return false;
+},
 async clearFish(){
   const cleared=await DB.clearNegativeFish();
   fishFeedback=cleared?'小鱼干已清零':'';
@@ -627,28 +676,48 @@ async del(v){if(!confirm('删除这道错题？'))return false;
 async star(v){const m=find(v);
   await DB.put({analyses:[{id:v,starred:!m.starred,updatedAt:new Date().toISOString()}]});await reload()},
 async gen(){
-  const s=subj,{list,progress,limit}=practicePlan(s,S.mistakes,S.attempts),model=AI.config.model;
+  if(generatingPractice)return false;
+  const s=subj,model=AI.config.model;
+  const {list,progress,limit}=practicePlan(s,S.mistakes,S.attempts);
   if(!list.length)throw new Error('这一科暂时没有待练习的错题');
-  const needsTags=list.some(m=>!m.point);
-  const known=needsTags?knownPoints()[s]:[];
-  const mastered=needsTags?[...progress].filter(([,p])=>p.mastered).map(([point])=>point):[];
-  const {items,tagged}=await AI.makePractice(SUBJECTS[s],list,limit,known,mastered);
-  const taggedPoints=new Map(tagged.map(t=>[t.id,pointName(s,t.point)]));
-  const points=[...new Set(list.map(m=>m.point||taggedPoints.get(m.id)).filter(Boolean))];
-  const order=new Map(points.map((point,index)=>[point,index]));
-  const activeProgress=pointProgress(s,S.mistakes,S.attempts);
-  const kept=items.map(x=>({...x,point:pointName(s,x.point)}))
-    .filter(x=>x.question&&order.has(x.point)&&!activeProgress.get(x.point)?.mastered)
-    .sort((a,b)=>order.get(a.point)-order.get(b.point))
-    .slice(0,limit);
-  const updates=[...taggedPoints].map(([id,point])=>({id,point,by:'ai',model,updatedAt:new Date().toISOString()}));
-  if(!kept.length){
-    if(updates.length)await DB.put({analyses:updates});
-    await reload();
-    alert('这次没有合适的新练习题');
-    return
+  practiceView='questions';
+  generatingPractice=true;
+  render();
+  try{
+    const needsTags=list.some(m=>!m.point);
+    const known=needsTags?knownPoints()[s]:[];
+    const mastered=needsTags?[...progress.masteredPoints]:[];
+    const {items,tagged}=await AI.makePractice(SUBJECTS[s],list,limit,known,mastered);
+    const taggedPoints=new Map(tagged.map(t=>[t.id,pointName(s,t.point)]));
+    const current=taggedPoints.size?S.mistakes.map(m=>taggedPoints.has(m.id)?{...m,point:taggedPoints.get(m.id)}:m):S.mistakes;
+    const active=practiceProgress(s,current,S.attempts).byQuestion;
+    const byId=new Map(current.map(m=>[m.id,m])),sources=new Map();
+    for(const {id} of list){
+      const m=byId.get(id);
+      if(!m?.point||active.get(id)?.mastered!==false)continue;
+      if(!sources.has(m.point))sources.set(m.point,[]);
+      sources.get(m.point).push(id);
+    }
+    const order=new Map([...sources.keys()].map((point,index)=>[point,index]));
+    const kept=items.map(x=>({...x,point:pointName(s,x.point)}))
+      .filter(x=>x.question&&sources.has(x.point))
+      .sort((a,b)=>order.get(a.point)-order.get(b.point))
+      .slice(0,limit)
+      .map(x=>({...x,questionIds:sources.get(x.point)}));
+    const updates=[...taggedPoints].map(([id,point])=>({id,point,by:'ai',model,updatedAt:new Date().toISOString()}));
+    if(!kept.length){
+      if(updates.length)await DB.put({analyses:updates});
+      await reload();
+      alert('这次没有合适的新练习题');
+      return false;
+    }
+    await DB.put({analyses:updates,practices:[{id:uid(),subject:s,createdAt:new Date().toISOString(),model,mistakeIds:list.map(m=>m.id),items:kept}]});
+    fishFeedback='';revealedPractice='';openProcesses.clear();await reload();
+    return false;
+  }finally{
+    generatingPractice=false;
+    if(tab==='practice')render();
   }
-  await DB.put({analyses:updates,practices:[{id:uid(),subject:s,createdAt:new Date().toISOString(),model,mistakeIds:list.map(m=>m.id),items:kept}]});fishFeedback='';revealedPractice='';openProcesses.clear();await reload()
 },
 async tidy(){const s=subj,points=[...new Set([...knownPoints()[s],...S.attempts.filter(a=>a.subject===s&&a.point).map(a=>a.point)])];
   if(!points.length)throw new Error('还没有可整理的知识点');
