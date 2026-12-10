@@ -46,6 +46,7 @@ let feedingCat=false,pendingFeeds=0,affectionBeforeFeed=null;
 let positionPet;
 let settingsReturn={tab:'book',scroll:0};
 const practicePages=new Map();
+const starUpdates=new Set();
 function practicePage(subject=subj){
   if(!practicePages.has(subject))practicePages.set(subject,{
     view:'',harder:false,generating:false,revealed:'',openProcesses:new Set(),historyGroups:new Set(),feedback:''
@@ -236,7 +237,7 @@ function levelPicker(name,value,questionId){
   return `<div class="level-picker" role="radiogroup" aria-label="复习优先级" ${DEMO?'inert':''}>
     ${['low','normal','high'].map(level=>`<label class="level-choice">
       <input type="radio" id="${esc(name)}-${level}" name="${esc(name)}" value="${level}" ${field} aria-label="${MISTAKE_LEVELS[level]}" ${level===selected?'checked':''}>
-      <span aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4.3 10.5 3.6 4.2a1 1 0 0 1 1.6-.9l4 3.1a13 13 0 0 1 5.6 0l4-3.1a1 1 0 0 1 1.6.9l-.7 6.3a7 7 0 0 1 2 4.8c0 3.9-4.3 6.3-9.7 6.3s-9.7-2.4-9.7-6.3a7 7 0 0 1 2-4.8Z"/></svg></span>
+      <span aria-hidden="true"></span>
     </label>`).join('')}
   </div>`;
 }
@@ -719,8 +720,22 @@ async keepAll(){const chosen=draft.items.filter(q=>q.keep);
   subj=chosen[0].subject;draft=null;await reload();scrollTo(0,0);alert([rows.length?`新增 ${rows.length} 道题`:'',repeats.length?`记录 ${repeats.length} 道重复错题`:''].filter(Boolean).join('，'))},
 async del(v){if(!confirm('删除这道错题？'))return false;
   await DB.put({questions:[{...await DB.get('questions',v),deletedAt:new Date().toISOString()}]});await reload()},
-async star(v){const m=find(v);
-  await DB.put({analyses:[{id:v,starred:!m.starred,updatedAt:new Date().toISOString()}]});await reload()},
+async star(v){
+  const m=find(v);
+  if(!m||starUpdates.has(v))return false;
+  starUpdates.add(v);
+  try{
+    await DB.put({analyses:[{id:v,starred:!m.starred,updatedAt:new Date().toISOString()}]});
+    await reload();
+    const button=document.querySelector(`.star-button[data-v="${CSS.escape(v)}"]`);
+    if(button){
+      const starred=!!find(v)?.starred;
+      button.setAttribute('aria-pressed',starred);
+      button.title=starred?'取消标星':'标星';
+    }
+  }finally{starUpdates.delete(v)}
+  return false;
+},
 async gen(){
   const s=subj,state=practicePage(s),model=AI.config.model,harder=state.harder;
   if(state.generating)return false;
@@ -812,15 +827,16 @@ async restoreFromGitHub(){const status=$('backupStatus');
 
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;
   const subject=tab==='practice'?subj:null;
+  const action=b.dataset.a,lockButton=action!=='star';
   const label=b.childElementCount?null:b.textContent;
-  b.disabled=true;
+  if(lockButton)b.disabled=true;
   if(label!==null)b.textContent='处理中…';
-  try{if(await acts[b.dataset.a](b.dataset.v)!==false)render()}
+  try{if(await acts[action](b.dataset.v)!==false)render()}
   catch(error){
     if(subject&&!isPracticeVisible(subject))practicePage(subject).feedback=error.message;
     else alert(error.message);
   }
-  finally{b.disabled=false;if(label!==null)b.textContent=label}
+  finally{if(lockButton)b.disabled=false;if(label!==null)b.textContent=label}
 });
 document.addEventListener('input',e=>{
   const t=e.target,k=t.dataset.k;

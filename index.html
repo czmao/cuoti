@@ -46,7 +46,8 @@ header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(
 .main-nav button:first-child::after{inset-inline-start:0}
 .subject-picker button{position:relative;isolation:isolate;min-width:50px;padding:10px 8px 4px;border:0;background:transparent;white-space:nowrap;color:var(--sub);--subject-fill:var(--card);--subject-stroke:var(--line)}
 .subject-shape{position:absolute;inset:0;z-index:-1;pointer-events:none;filter:drop-shadow(0 0 1px var(--subject-stroke))}
-.subject-shape::before{content:"";position:absolute;inset:0;background:var(--subject-fill);mask:url('subject-cat.png') center/contain no-repeat}
+.subject-shape::before,.level-choice span::before{content:"";mask:url('subject-cat.png') center/contain no-repeat}
+.subject-shape::before{position:absolute;inset:0;background:var(--subject-fill)}
 .subject-picker button[aria-pressed=true]{color:var(--on-ac);--subject-fill:var(--ac);--subject-stroke:var(--ac)}
 .topbar-actions{display:flex;align-items:center;gap:6px;min-width:0}
 .settings-button{display:grid;place-items:center;flex:none;width:44px;padding:0;color:var(--sub)}
@@ -250,6 +251,7 @@ main:has(.subject-tools,.practice-subject-tools)+.pet-dock{z-index:1}
 .mistake-card-body>:nth-last-child(2){grid-column:1}
 .mistake-card-body>.mistake-icon-button{grid-column:2;margin-block-end:-12px}
 .mistake-icon-button{display:grid;place-items:center;flex:none;width:44px;margin-inline-end:-13px;padding:0;border:0;background:transparent;color:var(--sub)}
+.star-button{-webkit-tap-highlight-color:transparent}
 .star-button[aria-pressed=true]{color:#966010}
 .star-button[aria-pressed=true] svg{fill:#ffca59}
 .level-picker{display:inline-flex;max-width:100%;--level-fill:#2f83dc}
@@ -258,6 +260,7 @@ main:has(.subject-tools,.practice-subject-tools)+.pet-dock{z-index:1}
 .level-choice{position:relative;cursor:pointer}
 .level-choice input{position:absolute;width:1px;height:1px;min-height:0;margin:0;padding:0;opacity:0}
 .level-choice span{display:grid;place-items:center;width:36px;height:44px;border-radius:8px;color:#c9cfd9}
+.level-choice span::before{width:20px;height:20px;background:currentColor}
 .level-choice input:checked+span,.level-choice:has(~.level-choice input:checked) span{color:var(--level-fill)}
 .level-choice input:focus-visible+span{outline:2px solid var(--ac);outline-offset:2px}
 .topic-tags{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:8px 0 0}
@@ -362,6 +365,6 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 <script src="dedup.js"></script>
 <script src="path.js?v=25"></script>
 <script src="pet.js?v=41"></script>
-<script src="app.js?v=41"></script>
+<script src="app.js?v=44"></script>
 </body>
 </html>
