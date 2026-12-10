@@ -128,12 +128,10 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .tidy-button{display:inline-flex;align-items:center;gap:5px;margin-inline-start:auto;padding-inline:8px;border:0;background:transparent;color:var(--sub)}
 .empty-book{margin:0;padding:18px;border:1px dashed #bdcbe0;border-radius:14px;background:#ffffffa8}
 .card>.card-actions{margin-top:8px;margin-bottom:0}
-.pet-dock{position:fixed;top:var(--header-space);right:max(var(--gutter),env(safe-area-inset-right,0px));z-index:2;display:grid;grid-template-columns:66px auto;align-items:center;gap:8px;padding:6px 9px 6px 6px;border:1px solid #f3e6d0;border-radius:17px;background:#fffcf6;box-shadow:0 4px 14px #51402221;pointer-events:none}
+.pet-dock{position:fixed;top:var(--header-space);right:max(var(--gutter),env(safe-area-inset-right,0px));z-index:4;display:grid;grid-template-columns:66px auto;align-items:center;gap:8px;padding:6px 9px 6px 6px;border:1px solid #f3e6d0;border-radius:17px;background:#fffcf6;box-shadow:0 4px 14px #51402221;pointer-events:none}
 .pet-dock:empty{display:none}
-main:has(.subject-tools,.practice-subject-tools)+.pet-dock{z-index:1}
-.subject-tools button,.practice-subject-tools button,.practice-controls button{position:relative;z-index:2}
 .pet-handle,.pet-dock button:not(:disabled){pointer-events:auto}
-.pet-handle{border-radius:12px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+.pet-handle{align-self:start;border-radius:12px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 .pet-handle:active{cursor:grabbing}
 .pet-handle:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 .pet-stats{display:grid;grid-template-columns:minmax(2ch,max-content) 30px;grid-template-rows:minmax(24px,auto) minmax(40px,auto);align-items:center;column-gap:6px}
