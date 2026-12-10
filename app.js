@@ -439,6 +439,9 @@ book(mistakes=mine()){
 practice(){
   const {view,harder,generating,revealed:revealedId,openProcesses,feedback}=practicePage();
   const recent=latest(),p=PRACTICE_DEMO||view==='questions'?recent:null;
+  const attempts=practiceAttempts(),hasMistakes=mine().length>0;
+  if(!PRACTICE_DEMO&&!hasMistakes&&!recent&&!attempts.length&&!generating)
+    return picker()+'<p class="sub empty-book">暂无错题</p>';
   const {list,progress}=practicePlan(subj,S.mistakes,S.attempts);
   const historyOpen=view==='history';
   const visible=practiceRows(p,progress),revealed=!!p&&revealedId===p.id;
@@ -448,9 +451,9 @@ practice(){
       <img class="practice-difficulty-cat" src="challenge-cat.png?v=3" width="58" height="42" alt="">挑战
     </button>
     </div>`:
-    `<p class="sub">${mine().length?'知识点已全部掌握':'暂无错题'}</p>`;
+    `<p class="sub">${hasMistakes?'知识点已全部掌握':'暂无错题'}</p>`;
   const refresh=!PRACTICE_DEMO&&p&&list.length?`<div class="row practice-refresh"><button data-a="gen" ${generating?'disabled':''}>换一组</button></div>`:'';
-  const attempts=practiceAttempts(),errors=practiceErrors(attempts),correctCount=attempts.length-errors.length;
+  const errors=practiceErrors(attempts),correctCount=attempts.length-errors.length;
   const controls=PRACTICE_DEMO?'':picker()+`<div class="card"><div class="row practice-controls">${action}
     <button id="practiceHistoryToggle" class="practice-history-toggle" data-a="togglePracticeHistory" aria-expanded="${historyOpen}" aria-controls="practiceErrorList" aria-label="查看错题，正确 ${correctCount} 题，错误 ${errors.length} 题">查看错题 <span class="practice-history-count"><span class="practice-history-correct">${correctCount}</span>/<span class="practice-history-wrong">${errors.length}</span></span></button>
     </div><p class="fish-feedback" role="status">${esc(feedback)}</p></div>
