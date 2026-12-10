@@ -10,6 +10,7 @@ static class WebPetExport
     {
         PetProjection.ExportWebPet(args[0]);
         if (args.Length > 1) PetProjection.ExportChallengeCat(args[1]);
+        if (args.Length > 2) PetProjection.ExportSubjectCat(args[2]);
     }
 }
 
@@ -27,13 +28,19 @@ static partial class PetProjection
         return pivot + RotateX((p - pivot) * .94, .035);
     }
 
-    static Canvas FeedingHead(double time)
+    static Canvas WebHead(double time)
     {
         var c = new Canvas(true);
 
         Ear(c, -1, FeedingEar(time, .08), TurnWebHead);
         Ear(c, 1, FeedingEar(time, .15), TurnWebHead);
         Loft(c, Head, p => TurnWebHead(Skull(p)));
+        return c;
+    }
+
+    static Canvas FeedingHead(double time)
+    {
+        var c = WebHead(time);
         double blinkPhase = Clamp((time - .15) / .43, 0, 1);
         double blink = Math.Pow(Math.Sin(blinkPhase * Math.PI), 2);
         double open = 1 - .98 * blink;
@@ -46,10 +53,7 @@ static partial class PetProjection
     public static void ExportChallengeCat(string filename)
     {
         Size = 960;
-        var c = new Canvas(true);
-        Ear(c, -1, 0, TurnWebHead);
-        Ear(c, 1, 0, TurnWebHead);
-        Loft(c, Head, p => TurnWebHead(Skull(p)));
+        var c = WebHead(0);
         foreach (double x in new[] { -9.1, 9.1 })
         {
             EyeSurface(c, (u, v) => TurnWebHead(Face(x + 6.15 * u, -34.5 + 4.9 * v, .22 + .92 * Dome(u, v))),
@@ -81,6 +85,20 @@ static partial class PetProjection
             graphics.DrawImage(head, new Rectangle(0, 0, icon.Width, icon.Height),
                 184, 50, 596, 434, GraphicsUnit.Pixel, colors);
             icon.Save(filename, ImageFormat.Png);
+        }
+    }
+
+    public static void ExportSubjectCat(string filename)
+    {
+        Size = 960;
+        var crop = new Rectangle(250, 67, 464, 368);
+        using (var head = WebHead(0).Image())
+        using (var outline = new Bitmap(crop.Width / 4, crop.Height / 4, PixelFormat.Format32bppArgb))
+        using (var graphics = Graphics.FromImage(outline))
+        {
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            graphics.DrawImage(head, new Rectangle(0, 0, outline.Width, outline.Height), crop, GraphicsUnit.Pixel);
+            outline.Save(filename, ImageFormat.Png);
         }
     }
 

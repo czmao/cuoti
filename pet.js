@@ -1,12 +1,13 @@
 function bindFloatingPet(dock,handle){
   let drag=null;
   const inset=8;
+  const header=document.querySelector('header'),main=document.querySelector('main');
 
   function place(left,top){
     const {width,height}=dock.getBoundingClientRect();
     const maxLeft=Math.max(inset,innerWidth-width-inset);
     const maxTop=Math.max(inset,innerHeight-height-inset);
-    const minTop=Math.min(maxTop,document.querySelector('header').getBoundingClientRect().bottom+inset);
+    const minTop=Math.min(maxTop,header.getBoundingClientRect().bottom+inset);
     dock.style.left=Math.min(maxLeft,Math.max(inset,left))+'px';
     dock.style.top=Math.min(maxTop,Math.max(minTop,top))+'px';
     dock.style.right='auto';
@@ -40,8 +41,18 @@ function bindFloatingPet(dock,handle){
     place(rect.left+offset[0],rect.top+offset[1]);
   });
   function keepInView(){
-    if(dock.style.left){const rect=dock.getBoundingClientRect();place(rect.left,rect.top)}
+    if(dock.style.left){
+      const rect=dock.getBoundingClientRect();
+      place(rect.left,rect.top);
+      return;
+    }
+    const anchor=main.querySelector('.scan-camera-button,.practice-subject-tools');
+    const top=header.offsetHeight,padding=parseFloat(getComputedStyle(main).paddingTop);
+    dock.style.top=anchor?(top+padding)+'px':'';
   }
   window.addEventListener('resize',keepInView);
-  new ResizeObserver(keepInView).observe(dock);
+  const observer=new ResizeObserver(keepInView);
+  observer.observe(dock);
+  observer.observe(header);
+  return keepInView;
 }

@@ -43,6 +43,7 @@ const FISH_BITE_SHAPES=`<svg class="pet-bite-shapes" aria-hidden="true" width="0
 </defs></svg>`;
 let draft=null,scanning=false,tab='book',profileReturn='book',profileAvatarDraft=DEFAULT_PROFILE.avatar,subj='math';
 let feedingCat=false,pendingFeeds=0,affectionBeforeFeed=null;
+let positionPet;
 let settingsReturn={tab:'book',scroll:0};
 const practicePages=new Map();
 function practicePage(subject=subj){
@@ -114,6 +115,15 @@ function groupsByTopic(items){
   return [...groups].sort(([a],[b])=>(a||'待分类').localeCompare(b||'待分类','zh'));
 }
 
+function groupHeading(tag,title,count){
+  return `<div class="group-heading"><${tag}>${esc(title)}</${tag}><span class="group-count" aria-label="${count} 道题">${count}</span></div>`;
+}
+
+function categoryHeading(name,topics){
+  const count=[...topics.values()].reduce((sum,rows)=>sum+rows.length,0);
+  return groupHeading('h3',name||'待分类',count);
+}
+
 function practiceHistoryList(errors){
   if(!errors.length)return '<p class="sub empty-book">暂无练习错题</p>';
   const open=practicePage().historyGroups;
@@ -126,15 +136,15 @@ function practiceHistoryList(errors){
       <div class="row card-actions"><button data-a="deletePracticeError" data-v="${esc(a.id)}">删除</button></div>
     </div>`;
   }
-  function details(key,kind,heading,title,content){
+  function details(key,kind,heading,content){
     return `<details class="${kind}" data-history-group="${esc(key)}" ${open.has(key)?'open':''}>
-      <summary><${heading}>${esc(title)}</${heading}></summary>${content}
+      <summary>${heading}</summary>${content}
     </details>`;
   }
   return groupsByTopic(errors).map(([name,topics])=>{
-    const content=[...topics].map(([point,rows])=>details(JSON.stringify([name,point]),'mistake-group','h4',
-      point||'知识点待标注',rows.map(historyCard).join(''))).join('');
-    return details(JSON.stringify([name]),'mistake-category','h3',name||'待分类',content);
+    const content=[...topics].map(([point,rows])=>details(JSON.stringify([name,point]),'mistake-group',
+      groupHeading('h4',point||'知识点待标注',rows.length),rows.map(historyCard).join(''))).join('');
+    return details(JSON.stringify([name]),'mistake-category',categoryHeading(name,topics),content);
   }).join('');
 }
 
@@ -219,7 +229,7 @@ async function feedCat(){
   }
 }
 
-const picker=()=>`<div class="segmented subject-picker" role="group" aria-label="科目">${Object.entries(SUBJECTS).map(([k,v])=>`<button class="${k===subj?'on':''}" aria-pressed="${k===subj}" data-a="subj" data-v="${k}">${v.name}</button>`).join('')}</div>`;
+const picker=()=>`<div class="subject-picker" role="group" aria-label="科目">${Object.entries(SUBJECTS).map(([k,v])=>`<button aria-pressed="${k===subj}" data-a="subj" data-v="${k}"><span class="subject-shape" aria-hidden="true"></span>${v.name}</button>`).join('')}</div>`;
 const field=(id,label,v,readOnly=false)=>`<label>${label}<input id="${id}" value="${esc(v)}" ${readOnly?'readonly':''}></label>`;
 function levelPicker(name,value,questionId){
   const selected=mistakeLevel(value),field=questionId===undefined?'data-k="level"':`data-level="${esc(questionId)}"`;
@@ -316,17 +326,16 @@ function mountMistakeGroups(root,mistakes,previous){
     appendPage(counts.get(key)||size);
   }
 
-  function makeGroup(className,headingTag,label,key,collapsible,mountChildren){
-    const group=document.createElement(collapsible?'details':'section'),heading=document.createElement(headingTag);
-    group.className=className;heading.textContent=label;
+  function makeGroup(className,heading,key,collapsible,mountChildren){
+    const group=document.createElement(collapsible?'details':'section');
+    group.className=className;
     if(!collapsible){
-      if(headingTag==='h4')heading.className='group-heading';
-      group.append(heading);mountChildren(group);
+      group.innerHTML=heading;mountChildren(group);
       return group;
     }
     group.dataset.fold=key;
     const summary=document.createElement('summary');
-    summary.append(heading);group.append(summary);
+    summary.innerHTML=heading;group.append(summary);
     if(open.has(key)){
       group.open=true;mountChildren(group);
     }else{
@@ -343,10 +352,10 @@ function mountMistakeGroups(root,mistakes,previous){
   const cardTemplate=document.createElement('template');
   mountPages(root,'categories',categories,groupBatch,([categoryName,topics])=>{
     const categoryKey=JSON.stringify([categoryName]);
-    return makeGroup('mistake-category','h3',categoryName||'待分类',categoryKey,!!categoryName,section=>{
+    return makeGroup('mistake-category',categoryHeading(categoryName,topics),categoryKey,!!categoryName,section=>{
       mountPages(section,categoryKey,[...topics],groupBatch,([point,items])=>{
         const pointKey=JSON.stringify([categoryName,point]);
-        return makeGroup('mistake-group','h4',point||'知识点待标注',pointKey,!!point,group=>{
+        return makeGroup('mistake-group',groupHeading('h4',point||'知识点待标注',items.length),pointKey,!!point,group=>{
           mountPages(group,pointKey,items,questionBatch,m=>{
             cardTemplate.innerHTML=item(m,byQuestion.get(m.id));
             return cardTemplate.content.firstElementChild;
@@ -422,26 +431,26 @@ profile(){const p=S.profile;
 book(mistakes=mine()){
   if(BOOK_DEMO)return `<h2 class="view-heading">错题本分页示例</h2><p class="sub">共 40 个大类。展开「01 图形与几何」下的「圆环面积」，可以查看 42 道示例题的分批加载效果。</p><div id="mistakeGroups"></div>`;
   if(draft)return review();
-  return `<div class="${mistakes.length?'book-layout':''}"><section class="card scan-card"><h3>添加错题</h3>
-  <div class="row scan-actions">
-    <button type="button" class="scan-camera-button" data-a="openCamera" title="拍照" aria-label="拍照" ${scanning?'disabled':''}>
+  return `<div class="row scan-card">
+    <button type="button" class="scan-camera-button" data-a="openCamera" ${scanning?'disabled':''}>
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      添加错题
     </button>
     <input type="file" id="scan-camera" accept="image/*" capture="environment" hidden ${scanning?'disabled':''}>
-    <label class="image-picker" title="从相册选">
-      <input type="file" id="scan" accept="image/*" aria-label="从相册选" ${scanning?'disabled':''}>
-      <span aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="15.5" cy="9" r="1.5"/><path d="m3 16 5-5 5 5 2.5-2.5L21 19"/></svg></span>
-    </label>
+    <input type="file" id="scan" accept="image/*" hidden ${scanning?'disabled':''}>
     <span class="sub scan-status" role="status">${scanning?'识别中…':''}</span>
-  </div></section>
-  <section aria-label="已保存的错题">${picker()}${mistakes.length?`<div class="row card-actions"><button data-a="tidy">整理分类</button></div><div id="mistakeGroups"></div>`:'<p class="sub empty-book">暂无错题</p>'}</section></div>`;
+  </div>
+  <section aria-label="已保存的错题"><div class="row subject-tools">${picker()}${mistakes.length?`<button type="button" class="tidy-button" data-a="tidy" aria-label="整理分类">
+    <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h5v5H3zm9 0h5v5h-5zM3 12h5v5H3zm9 0h5v5h-5z"/></svg>整理</button>`:''}</div>
+    ${mistakes.length?'<div id="mistakeGroups"></div>':'<p class="sub empty-book">暂无错题</p>'}</section>`;
 },
 practice(){
   const {view,harder,generating,revealed:revealedId,openProcesses,feedback}=practicePage();
-  const recent=latest(),p=PRACTICE_DEMO||view==='questions'?recent:null;
+  const recent=latest(),p=!generating&&(PRACTICE_DEMO||view==='questions')?recent:null;
   const attempts=practiceAttempts(),hasMistakes=mine().length>0;
+  const subjects=`<div class="practice-subject-tools">${picker()}</div>`;
   if(!PRACTICE_DEMO&&!hasMistakes&&!recent&&!attempts.length&&!generating)
-    return picker()+'<p class="sub empty-book">暂无错题</p>';
+    return subjects+'<p class="sub empty-book">暂无错题</p>';
   const {list,progress}=practicePlan(subj,S.mistakes,S.attempts);
   const historyOpen=view==='history';
   const visible=practiceRows(p,progress),revealed=!!p&&revealedId===p.id;
@@ -454,7 +463,7 @@ practice(){
     `<p class="sub">${hasMistakes?'知识点已全部掌握':'暂无错题'}</p>`;
   const refresh=!PRACTICE_DEMO&&p&&list.length?`<div class="row practice-refresh"><button data-a="gen" ${generating?'disabled':''}>换一组</button></div>`:'';
   const errors=practiceErrors(attempts),correctCount=attempts.length-errors.length;
-  const controls=PRACTICE_DEMO?'':picker()+`<div class="card"><div class="row practice-controls">${action}
+  const controls=PRACTICE_DEMO?'':subjects+`<div class="card"><div class="row practice-controls">${action}
     <button id="practiceHistoryToggle" class="practice-history-toggle" data-a="togglePracticeHistory" aria-expanded="${historyOpen}" aria-controls="practiceErrorList" aria-label="查看错题，正确 ${correctCount} 题，错误 ${errors.length} 题">查看错题 <span class="practice-history-count"><span class="practice-history-correct">${correctCount}</span>/<span class="practice-history-wrong">${errors.length}</span></span></button>
     </div><p class="fish-feedback" role="status">${esc(feedback)}</p></div>
     <section id="practiceErrorList" class="practice-error-list" data-subject="${esc(subj)}" aria-label="练习错题" ${historyOpen?'':'hidden'}>${historyOpen?practiceHistoryList(errors):''}</section>`;
@@ -524,7 +533,7 @@ function renderPet(){
         <div id="fishReset"></div>
       </div>`;
     $('fishTreat').addEventListener('click',feedCat);
-    bindFloatingPet(dock,$('petDragHandle'));
+    positionPet=bindFloatingPet(dock,$('petDragHandle'));
   }
   const affection=String(affectionBeforeFeed??S.affection),output=$('affection');
   if(output.textContent!==affection)output.textContent=affection;
@@ -537,6 +546,7 @@ function renderPet(){
   const reset=$('fishReset');
   if(S.fish<0&&!reset.firstChild)reset.innerHTML='<button data-a="clearFish" aria-label="清零小鱼干">清零</button>';
   else if(S.fish>=0&&reset.firstChild)reset.replaceChildren();
+  positionPet();
 }
 function render(){
   const previous=$('mistakeGroups'),mistakes=tab==='book'&&!draft?mine():[];

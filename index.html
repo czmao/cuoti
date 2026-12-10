@@ -13,7 +13,7 @@
 <style>
 :root{
   color-scheme:only light;
-  --bg:#f5f7fc;
+  --bg:#f4f5f7;
   --card:#fff;
   --fg:#202c44;
   --sub:#59677f;
@@ -34,9 +34,16 @@ body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 system-ui,"Ping
 header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--line);box-shadow:0 2px 12px #263b620b;z-index:3}
 .topbar,main{max-width:var(--content);margin:auto;padding-left:max(var(--gutter),env(safe-area-inset-left,0px));padding-right:max(var(--gutter),env(safe-area-inset-right,0px))}
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:calc(8px + env(safe-area-inset-top,0px));padding-bottom:8px}
-.segmented{display:flex;gap:4px;flex:none;width:max-content;max-width:100%;padding:3px;background:var(--bg);border:1px solid var(--line);border-radius:13px}
-.segmented button{border:0;background:transparent;color:var(--sub);font-weight:600}
-.segmented button.on{background:var(--card);color:var(--ac);box-shadow:0 2px 5px #263b621b}
+.main-nav,.subject-picker{display:flex;gap:6px;flex:none;width:max-content;max-width:100%}
+.main-nav button{position:relative;padding-inline:8px;border:0;background:transparent;color:var(--sub)}
+.main-nav button:first-child{padding-inline-start:0}
+.main-nav button[aria-current=page]{color:var(--ac)}
+.main-nav button[aria-current=page]::after{position:absolute;inset-inline:8px;bottom:0;height:2px;border-radius:2px;background:currentColor;content:""}
+.main-nav button:first-child::after{inset-inline-start:0}
+.subject-picker button{position:relative;isolation:isolate;min-width:50px;padding:10px 8px 4px;border:0;background:transparent;white-space:nowrap;font-size:15px;color:var(--sub);--subject-fill:var(--card);--subject-stroke:var(--line)}
+.subject-shape{position:absolute;inset:0;z-index:-1;pointer-events:none;filter:drop-shadow(0 0 1px var(--subject-stroke))}
+.subject-shape::before{content:"";position:absolute;inset:0;background:var(--subject-fill);mask:url('subject-cat.png') center/contain no-repeat}
+.subject-picker button[aria-pressed=true]{color:var(--on-ac);--subject-fill:var(--ac);--subject-stroke:var(--ac)}
 .topbar-actions{display:flex;align-items:center;gap:6px;min-width:0}
 .settings-button{display:grid;place-items:center;flex:none;width:44px;padding:0;color:var(--sub)}
 .settings-button[hidden]{display:none}
@@ -48,7 +55,7 @@ header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(
 .avatar>img,.avatar-cat{display:block;width:100%;height:100%}
 .avatar>img{object-fit:cover}
 .avatar-large{width:58px;height:58px;font-size:32px}
-.profile-card{max-width:520px;margin:0 auto}
+.profile-card{max-width:520px}
 .profile-heading{display:flex;align-items:center;gap:12px;margin-bottom:16px}
 .profile-heading h2{margin:0;font-size:21px}
 .profile-avatar-picker{position:relative;flex:none;cursor:pointer}
@@ -74,15 +81,11 @@ button,select,input:not([type=checkbox]){min-height:44px}
 button{cursor:pointer;font-weight:600}
 label{display:block;font-weight:550}
 input,select,textarea{width:100%;margin:5px 0 12px;background:#fbfcff;font-weight:400}
-.scan-card{background:linear-gradient(135deg,#fff 20%,#edf3ff);border-color:#d6e2ff}
-.scan-actions{margin-top:16px}
+.scan-card{margin-bottom:12px}
+.scan-status{flex-basis:100%}
 .scan-status:empty{position:absolute}
-.image-picker{position:relative}
-.image-picker input,.profile-avatar-picker input{position:absolute;width:1px;height:1px;min-height:0;padding:0;margin:0;overflow:hidden;clip-path:inset(50%)}
-.image-picker span,.scan-camera-button{display:grid;place-items:center;width:46px;height:46px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer}
-.scan-camera-button{padding:0;color:var(--ac)}
-.image-picker:focus-within span{outline:2px solid var(--ac);outline-offset:2px}
-.image-picker input:disabled+span{opacity:.5;cursor:default}
+.profile-avatar-picker input{position:absolute;width:1px;height:1px;min-height:0;padding:0;margin:0;overflow:hidden;clip-path:inset(50%)}
+.scan-camera-button{display:inline-flex;align-items:center;gap:8px;min-height:56px;padding:8px 14px;color:var(--ac);box-shadow:var(--shadow)}
 .camera-dialog{width:min(560px,calc(100% - 24px));padding:16px;border:1px solid var(--line);border-radius:17px;background:var(--card);color:var(--fg);box-shadow:var(--shadow)}
 .camera-dialog::backdrop{background:#202c4473}
 .camera-dialog h2{margin:0 0 12px;font-size:21px}
@@ -115,11 +118,15 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .settings-status{margin:8px 0 0}
 .settings-status:empty{position:absolute;margin:0}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.subject-picker,.card-actions{margin-bottom:12px}
+.subject-tools,.practice-subject-tools,.card-actions{margin-bottom:12px}
+.subject-tools{justify-content:space-between}
+.tidy-button{display:inline-flex;align-items:center;gap:5px;margin-inline-start:auto;padding-inline:8px;border:0;background:transparent;font-size:15px;color:var(--sub)}
 .empty-book{margin:0;padding:18px;border:1px dashed #bdcbe0;border-radius:14px;background:#ffffffa8}
 .card>.card-actions{margin-top:8px;margin-bottom:0}
 .pet-dock{position:fixed;top:var(--header-space);right:max(var(--gutter),env(safe-area-inset-right,0px));z-index:2;display:grid;grid-template-columns:66px auto;align-items:center;gap:8px;padding:6px 9px 6px 6px;border:1px solid #f3e6d0;border-radius:17px;background:#fffcf6;box-shadow:0 4px 14px #51402221;pointer-events:none}
 .pet-dock:empty{display:none}
+main:has(.subject-tools,.practice-subject-tools)+.pet-dock{z-index:1}
+.subject-tools button,.practice-subject-tools button,.practice-controls button{position:relative;z-index:2}
 .pet-handle,.pet-dock button:not(:disabled){pointer-events:auto}
 .pet-handle{border-radius:12px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 .pet-handle:active{cursor:grabbing}
@@ -213,15 +220,18 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .practice-error-list{margin-bottom:14px}
 .practice-refresh{justify-content:flex-end;margin-bottom:10px}
 .mistake-category{margin:12px 0}
-.mistake-category h3{margin:0;font-size:18px;overflow-wrap:anywhere}
-.mistake-category>h3{padding-inline-start:10px;border-inline-start:3px solid var(--ac)}
-:is(.mistake-category,.mistake-group)>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);list-style:none}
+.group-heading{display:flex;align-items:center;gap:8px;min-width:0}
+.group-heading:has(>h3){min-height:22px;padding-inline-start:10px;border-inline-start:3px solid var(--ac)}
+.group-heading h3{margin:0;font-size:16px;overflow-wrap:anywhere}
+.group-count{flex:none;min-width:24px;padding:0 6px;border:1px solid var(--line);border-radius:999px;background:var(--card);text-align:center;color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums}
+.mistake-category>:not(summary,.group-heading){margin-inline-start:12px}
+:is(.mistake-category,.mistake-group)>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);list-style:none;-webkit-tap-highlight-color:transparent}
+.mistake-category>summary{padding-inline:0 12px;border-color:transparent;background:none}
 :is(.mistake-category,.mistake-group)>summary::-webkit-details-marker{display:none}
 :is(.mistake-category,.mistake-group)>summary::after{content:"";flex:none;width:8px;height:8px;margin-inline-end:3px;border:solid var(--sub);border-width:0 2px 2px 0;transform:rotate(-45deg)}
 :is(.mistake-category,.mistake-group)[open]>summary::after{transform:rotate(45deg)}
 .mistake-group{margin-top:8px}
 .mistake-group h4{margin:0;font-size:16px;overflow-wrap:anywhere}
-.mistake-group>summary{background:var(--bg)}
 .mistake-group[open]>summary,.mistake-group>.group-heading{margin-bottom:8px}
 .mistake-more{display:block;margin:8px auto 12px;color:var(--ac);font-size:15px}
 .mistake-status-demo{max-width:760px;margin:0 auto 24px}
@@ -256,7 +266,7 @@ img.q{display:block;width:auto;height:auto;max-width:100%;max-height:min(62vh,62
 .question-diagrams figure{min-width:0;max-width:min(100%,400px);margin:0}
 .question-diagrams img{display:block;width:auto;height:auto;max-width:100%;max-height:360px;object-fit:contain}
 .question-diagrams button{margin-top:4px;font-size:14px}
-.review-editor,.review-photo,.scan-card,.book-layout>section,.settings-grid>.card{min-width:0}
+.review-editor,.review-photo,.scan-card,.settings-grid>.card{min-width:0}
 .review-intro h2{margin:0 0 4px;font-size:22px}
 .review-photo{margin:0 0 12px}
 .review-photo>summary,.review-details>summary{color:var(--ac);font-size:15px;font-weight:650}
@@ -271,7 +281,10 @@ img.q{display:block;width:auto;height:auto;max-width:100%;max-height:min(62vh,62
 .review-actions{position:sticky;bottom:env(safe-area-inset-bottom,0px);gap:10px;padding:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);z-index:2}
 .view-heading{margin:0 0 16px;font-size:24px;line-height:1.4}
 h3{margin:0 0 8px;font-size:20px;line-height:1.4}
-@media(max-width:480px){.segmented{gap:2px}.segmented button{padding-inline:9px;font-size:15px}}
+@media(max-width:480px){
+  .main-nav,.subject-picker{gap:4px}
+  .main-nav button{font-size:15px}
+}
 @media(max-width:24rem){.settings-token-note{font-size:11px}}
 @media(max-width:360px){
   .practice-controls,.practice-actions{gap:5px}
@@ -281,9 +294,10 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
   button:hover:not(:disabled){border-color:#b7c8ed;background:var(--ac-soft)}
   button.practice-difficulty:hover:not(:disabled){background:transparent}
   button.p:hover:not(:disabled){background:var(--ac-hover);color:var(--on-ac)}
-  .image-picker:hover input:not(:disabled)+span{border-color:#b7c8ed}
-  button.scan-camera-button:hover:not(:disabled){background:var(--card)}
-  .segmented button.on:hover:not(:disabled){background:var(--card)}
+  .scan-camera-button:hover:not(:disabled){background:var(--card)}
+  .main-nav button:hover:not(:disabled){background:transparent;color:var(--ac)}
+  .subject-picker button:hover:not(:disabled){background:transparent;--subject-fill:var(--ac-soft);--subject-stroke:var(--ac-soft)}
+  .subject-picker button[aria-pressed=true]:hover:not(:disabled){--subject-fill:var(--ac-hover);--subject-stroke:var(--ac-hover)}
   .fish-treat:hover:not(:disabled)+.fish-cookie .fish-highlight{visibility:visible}
   .fish-treat:hover:not(:disabled)+.fish-cookie .fish-normal{visibility:hidden}
 }
@@ -293,18 +307,16 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 }
 @media(min-width:50rem){.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}}
 @media(min-width:60rem) and (orientation:landscape){
-  .book-layout,.review-layout:has(.review-photo[open]){display:grid;gap:16px 20px;align-items:start}
-  .book-layout{grid-template-columns:minmax(250px,.7fr) minmax(0,1.3fr)}
-  .review-layout:has(.review-photo[open]){grid-template-columns:minmax(280px,.9fr) minmax(0,1.1fr)}
+  .review-layout:has(.review-photo[open]){display:grid;gap:16px 20px;align-items:start;grid-template-columns:minmax(280px,.9fr) minmax(0,1.1fr)}
   .review-intro{grid-column:1/-1}
-  .review-photo[open],.book-layout>.scan-card{position:sticky;top:var(--header-space)}
+  .review-photo[open]{position:sticky;top:var(--header-space)}
   img.q{max-height:min(68vh,680px)}
 }
 </style>
 </head>
 <body>
 <header><div class="topbar">
-  <nav id="nav" class="segmented" aria-label="主导航"></nav>
+  <nav id="nav" class="main-nav" aria-label="主导航"></nav>
   <div class="topbar-actions">
     <button type="button" class="settings-button" id="settingsToggle" data-a="tab" data-v="set" title="设置" aria-label="设置">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M9.7 3h4.6l.5 2.4 1.4.8 2.3-.8 2.3 4-1.8 1.6v1.8l1.8 1.6-2.3 4-2.3-.8-1.4.8-.5 2.4H9.7l-.5-2.4-1.4-.8-2.3.8-2.3-4L5 12.8V11L3.2 9.4l2.3-4 2.3.8 1.4-.8.5-2.4Z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -346,7 +358,7 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 <script src="ai.js?v=26"></script>
 <script src="dedup.js"></script>
 <script src="path.js?v=25"></script>
-<script src="pet.js"></script>
-<script src="app.js?v=36"></script>
+<script src="pet.js?v=41"></script>
+<script src="app.js?v=41"></script>
 </body>
 </html>
