@@ -24,6 +24,10 @@
   --on-ac:#fff;
   --warm:#fff7e9;
   --shadow:0 4px 16px #263b6210;
+  --control-radius:10px;
+  --control-padding:8px 14px;
+  --control-min-height:44px;
+  --button-font-size:15px;
   --content:1160px;
   --gutter:clamp(12px,2.5vw,28px);
   --header-space:calc(76px + env(safe-area-inset-top,0px));
@@ -76,16 +80,16 @@ header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(
 #avatarZoom{margin:0 0 8px;padding:0;accent-color:var(--ac)}
 main{padding-top:var(--gutter);padding-bottom:var(--gutter)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:clamp(16px,2.2vw,24px);margin-bottom:14px;box-shadow:var(--shadow)}
-button,input,select,textarea{min-width:0;font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:8px 14px}
-button,select,input:not([type=checkbox]){min-height:44px}
-button{cursor:pointer;font-size:15px;font-weight:600}
+button,input,select,textarea{min-width:0;font:inherit;border-radius:var(--control-radius);border:1px solid var(--line);background:var(--card);color:var(--fg);padding:var(--control-padding)}
+button,select,input:not([type=checkbox]){min-height:var(--control-min-height)}
+button{cursor:pointer;font-size:var(--button-font-size);font-weight:600}
 label{display:block;font-weight:550}
 input,select,textarea{width:100%;margin:5px 0 12px;background:#fbfcff;font-weight:400}
 .scan-card{margin-bottom:12px}
 .scan-status{flex-basis:100%}
 .scan-status:empty{position:absolute}
 .profile-avatar-picker input{position:absolute;width:1px;height:1px;min-height:0;padding:0;margin:0;overflow:hidden;clip-path:inset(50%)}
-.scan-camera-button{display:inline-flex;align-items:center;gap:8px;min-height:56px;padding:8px 14px;color:var(--ac);box-shadow:var(--shadow)}
+.scan-camera-button{display:inline-flex;align-items:center;gap:8px;min-height:56px;color:var(--ac);box-shadow:var(--shadow)}
 .camera-dialog{width:min(560px,calc(100% - 24px));padding:16px;border:1px solid var(--line);border-radius:17px;background:var(--card);color:var(--fg);box-shadow:var(--shadow)}
 .camera-dialog::backdrop{background:#202c4473}
 .camera-dialog h2{margin:0 0 12px;font-size:21px}
@@ -179,7 +183,7 @@ main:has(.subject-tools,.practice-subject-tools)+.pet-dock{z-index:1}
 }
 #fishReset{grid-column:1/-1}
 #fishReset:empty{display:none}
-#fishReset button{min-height:44px;padding-inline:9px}
+#fishReset button{padding-inline:9px}
 .fish-reward .fish-treat{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;margin:0;padding:0;opacity:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .fish-cookie{display:grid;place-items:center;width:100%;pointer-events:none}
 .fish-cookie svg{width:29px;height:20px}
@@ -210,7 +214,7 @@ main:has(.subject-tools,.practice-subject-tools)+.pet-dock{z-index:1}
 .answer-list dt{font-weight:650;color:#3c538c}
 .answer-list dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .demo-nav{padding:4px 10px;font-size:15px;color:var(--ac);font-weight:650}
-.demo-exit{display:grid;align-items:center;min-height:44px;color:var(--ac);font-size:15px;text-decoration:none;white-space:nowrap}
+.demo-exit{display:grid;align-items:center;min-height:var(--control-min-height);color:var(--ac);font-size:var(--button-font-size);text-decoration:none;white-space:nowrap}
 .practice-controls{justify-content:space-between}
 .practice-history-toggle{display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto;white-space:nowrap}
 .practice-history-toggle[aria-expanded=true]{color:var(--ac);background:var(--ac-soft)}
