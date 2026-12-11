@@ -528,7 +528,7 @@ practice(){
   const pending=attempts.filter(a=>a.pendingSettlement).length;
   const settleLabel=pending?`结算练习，待结算 ${pending} 道`:'结算练习';
   const action=list.length||recent||generating?`
-    <button class="practice-start-button" data-a="openPractice" ${generating?'disabled':''}>${generating?'出题中…':'出题'}</button>
+    <button type="button" class="practice-start-button" data-a="openPractice" ${generating?'disabled':''}><span>出题</span></button>
     <button id="practiceHarder" class="practice-difficulty" type="button" role="switch" aria-checked="${harder}" data-a="togglePracticeDifficulty" ${generating?'disabled':''}>
       <img class="practice-difficulty-cat" src="challenge-cat.png?v=3" width="58" height="42" alt="">挑战
     </button>`:
@@ -557,7 +557,8 @@ practice(){
     <div id="practiceAnswersContent" ${revealed?'':'hidden'}>${revealed?`<dl class="answer-list">${visible.map(({item,number,correct})=>
       `<div><dt>${number}.</dt><dd><span>${esc(savedPracticeAnswer(item))}</span>${PRACTICE_DEMO?'':practiceMarks(item.id,correct)}</dd></div>`).join('')}</dl>`:''}</div>
   </section>`:'';
-  return (PRACTICE_DEMO?demoMistakeStatuses():controls)+(SETTLEMENT_DEMO?settlementDemoStatus():'')+refresh+questions+answers;
+  const loading=generating&&view==='questions'?'<p class="sub empty-book" role="status">出题中…</p>':'';
+  return (PRACTICE_DEMO?demoMistakeStatuses():controls)+(SETTLEMENT_DEMO?settlementDemoStatus():'')+refresh+loading+questions+answers;
 },
 set(){
   const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c.base;
