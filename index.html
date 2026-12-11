@@ -197,6 +197,13 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .practice-result{display:inline-block;margin:8px 0 0;padding:4px 10px;border-radius:8px;font-size:15px;font-weight:650}
 .practice-result.correct{color:#1d6549;background:#e6f5ec}
 .practice-result.incorrect{color:#8a391f;background:#fff0e4}
+.practice-reward{position:absolute;z-index:2;display:flex;align-items:center;gap:4px;pointer-events:none;transform:translateY(-50%);font-weight:700;animation:practice-reward-float 950ms ease-out both}
+.practice-reward.correct{color:#166547}
+.practice-reward.incorrect{color:#ae2c32}
+.practice-reward.centered{translate:-50% 0}
+@keyframes practice-reward-float{0%,20%{opacity:1}100%{opacity:0;transform:translateY(calc(-50% - 18px))}}
+@keyframes practice-reward-fade{0%,20%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.practice-reward{animation-name:practice-reward-fade}}
 .question-heading{justify-content:space-between;margin-bottom:8px}
 .question-heading h3{margin:0;font-size:16px;color:var(--sub)}
 .question-line{display:grid;grid-template-columns:1.25em minmax(0,1fr) auto;align-items:baseline;gap:8px}
@@ -215,6 +222,9 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .demo-nav{padding:4px 10px;font-size:15px;color:var(--ac);font-weight:650}
 .demo-exit{display:grid;align-items:center;min-height:var(--control-min-height);color:var(--ac);font-size:var(--button-font-size);text-decoration:none;white-space:nowrap}
 .practice-controls{justify-content:space-between}
+.practice-settle-button{display:grid;place-items:center;width:44px;padding:0;color:var(--ac)}
+.settlement-demo-status ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:4px 12px;margin:0;padding:0;list-style:none}
+.settlement-demo-status li{display:flex;align-items:center;gap:8px;min-height:28px;font-size:15px}
 .practice-history-toggle{display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto;white-space:nowrap}
 .practice-history-toggle[aria-expanded=true]{color:var(--ac);background:var(--ac-soft)}
 .practice-history-count{color:var(--sub);font-variant-numeric:tabular-nums}
@@ -354,15 +364,15 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
   </form>
 </dialog>
 <script src="subjects.js?v=21"></script>
-<script src="db.js?v=21"></script>
+<script src="db.js?v=48"></script>
 <script src="avatar.js"></script>
 <script src="camera.js"></script>
 <script src="diagrams.js"></script>
 <script src="backup.js?v=18"></script>
 <script src="ai.js?v=26"></script>
 <script src="dedup.js"></script>
-<script src="path.js?v=25"></script>
+<script src="path.js?v=47"></script>
 <script src="pet.js?v=41"></script>
-<script src="app.js?v=44"></script>
+<script src="app.js?v=48"></script>
 </body>
 </html>

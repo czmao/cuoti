@@ -7,12 +7,19 @@ const PROVIDERS={
   'https://open.bigmodel.cn/api/paas/v4':'智谱'
 };
 const demo=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('demo');
-const PRACTICE_DEMO=demo==='practice',BOOK_DEMO=demo==='book',DEMO=PRACTICE_DEMO||BOOK_DEMO;
+const PRACTICE_DEMO=demo==='practice',BOOK_DEMO=demo==='book',SETTLEMENT_DEMO=demo==='settlement';
+const DEMO=PRACTICE_DEMO||BOOK_DEMO||SETTLEMENT_DEMO;
 const DEMO_QUESTIONS=[
   {q:'与 0.375 相等的分数是哪一项？\nA. 3/4　　B. 3/8　　C. 5/8　　D. 7/8',answer:'B. 3/8',process:'0.375 = 375/1000。分子和分母同时除以 125，化简得到 3/8。'},
   {q:'一件书包原价 160 元，打八五折后售价是多少元？',answer:'136 元',process:'八五折表示按原价的 85% 出售。160 × 0.85 = 136（元）。'},
   {q:'一个长方形花圃长 12 米、宽 8 米。沿花圃内侧四周留出 1 米宽的小路，中间种花的面积是多少平方米？',answer:'60 平方米',process:'小路占去了长和宽各两边的 1 米。种花区长 12 − 2 = 10 米，宽 8 − 2 = 6 米。面积是 10 × 6 = 60 平方米。'},
   {q:'计算 3/4 + 2/3 − 1/6。',answer:'5/4（1 又 1/4）',process:'先算 2/3 − 1/6 = 4/6 − 1/6 = 1/2。再算 3/4 + 1/2 = 3/4 + 2/4 = 5/4。'}
+];
+const DEMO_VARIANTS=[
+  {q:'将小数 0.625 化成最简分数。',answer:'5/8',process:'0.625 = 625/1000。分子和分母同时除以 125。'},
+  {q:'一本书原价 60 元，打七五折后售价是多少元？',answer:'45 元',process:'60 × 0.75 = 45（元）。'},
+  {q:'长方形花圃长 15 米、宽 9 米，沿内侧四周留 1 米宽的小路，种花区面积是多少平方米？',answer:'91 平方米',process:'种花区长 13 米、宽 7 米，面积是 13 × 7 = 91（平方米）。'},
+  {q:'计算 5/6 − 1/4 + 1/3。',answer:'11/12',process:'通分后得到 10/12 − 3/12 + 4/12 = 11/12。'}
 ];
 function fishCookie(highlight){
   const [dough,crust,glaze,imprint]=highlight?['#ffc46c','#8e431b','#ffebbb','#a95b27']:['#edb777','#a35f30','#f9d5a4','#bb7842'];
@@ -149,14 +156,9 @@ function practiceHistoryList(errors){
   }).join('');
 }
 
-function practiceRows(p,progress){
+function practiceRows(p){
   const marked=new Map(S.attempts.filter(a=>a.practiceId===p?.id&&a.itemId).map(a=>[a.itemId,a.correct]));
-  return (p?.items||[]).map((item,i)=>({item,number:i+1,correct:marked.get(item.id)}))
-    .filter(({item,correct})=>{
-      if(typeof correct==='boolean')return true;
-      if(item.questionIds?.length)return item.questionIds.some(id=>progress.byQuestion.get(id)?.mastered===false);
-      return !progress.masteredPoints.has(pointName(p.subject,item.point));
-    });
+  return (p?.items||[]).map((item,i)=>({item,number:i+1,correct:marked.get(item.id)}));
 }
 
 async function savePracticeDetails(p,patches){
@@ -170,6 +172,19 @@ async function savePracticeDetails(p,patches){
   }
 }
 
+function showPracticeReward(anchor,delta,below=false){
+  if(!anchor)return;
+  const {left,right,top,bottom,height}=anchor.getBoundingClientRect();
+  const reward=document.createElement('span');
+  reward.className=`practice-reward ${delta>0?'correct':'incorrect'}${below?' centered':''}`;
+  reward.setAttribute('aria-hidden','true');
+  reward.innerHTML=`${delta>0?'+':'−'}${Math.abs(delta)}${FISH_COOKIE_REST}`;
+  reward.style.left=(scrollX+(below?(left+right)/2:right+8))+'px';
+  reward.style.top=(scrollY+(below?bottom+14:top+height/2))+'px';
+  reward.addEventListener('animationend',()=>reward.remove(),{once:true});
+  document.body.append(reward);
+}
+
 async function record(itemId,correct){
   const state=practicePage(),p=latest(),x=p?.id===state.revealed&&p.items.find(x=>x.id===itemId);
   if(!x)throw new Error('这道练习题已不在当前练习中');
@@ -180,9 +195,15 @@ async function record(itemId,correct){
   });
   const recorded=await DB.recordPracticeAttempt({id:p.id+'_'+x.id,practiceId:p.id,itemId,subject:p.subject,point,correct,
     ...(questionIds?.length?{questionIds}:{}),createdAt:new Date().toISOString()});
-  if(recorded)state.feedback=correct?'小鱼干 +1':'小鱼干 −1';
+  if(recorded)state.feedback='';
   await reload();
   if(!isPracticeVisible(p.subject)){renderPet();return false}
+  render();
+  if(recorded&&latest()?.id===p.id){
+    const result=document.querySelector(`.practice-result[data-item="${CSS.escape(itemId)}"]`);
+    showPracticeReward(result,correct?1:-1);
+  }
+  return false;
 }
 
 async function feedCat(){
@@ -381,6 +402,39 @@ function loadBookDemo(){
   for(let i=2;i<=40;i++)add(`综合练习 ${String(i).padStart(2,'0')}`,`计算题 ${i}`,`计算 ${i*12} ÷ 6。`);
 }
 
+function settlementDemoItems(mistakes){
+  const previous=latest()?.items||[];
+  return mistakes.map(m=>{
+    const index=Number(m.id.slice('settlement-demo-'.length));
+    const base=DEMO_QUESTIONS[index];
+    const {q,answer,process}=previous.some(item=>item.question===base.q)?DEMO_VARIANTS[index]:base;
+    return {id:uid(),question:q,point:m.point,questionIds:[m.id],shortAnswer:answer,process};
+  });
+}
+
+async function loadSettlementDemo(){
+  await DB.open('cuoti-settlement-demo-'+uid());
+  const createdAt=new Date().toISOString();
+  const sources=['小数与分数','折扣','长方形面积','分数加减'].map((point,i)=>({
+    id:'settlement-demo-'+i,subject:'math',point,level:i===1?'high':'normal',category:'示例原题'
+  }));
+  await DB.put({
+    questions:sources.map((m,i)=>({id:m.id,text:'示例原题 · '+DEMO_QUESTIONS[i].q,createdAt})),
+    analyses:sources,
+    practices:[{id:uid(),subject:'math',createdAt,mistakeIds:sources.map(m=>m.id),items:settlementDemoItems(sources)}]
+  });
+  await reload();
+  tab='practice';
+  practicePage().view='questions';
+  render();
+}
+
+function settlementDemoStatus(){
+  const {byQuestion}=practiceProgress(subj,S.mistakes,S.attempts);
+  return `<section class="card settlement-demo-status" aria-label="示例原题状态"><h3>原题状态</h3>
+    <ul>${mine().map(m=>`<li>${esc(m.point)} ${mistakeStatus(byQuestion.get(m.id))||'<span class="sub">待练习</span>'}</li>`).join('')}</ul></section>`;
+}
+
 function demoMistakeStatuses(){
   const examples=[
     {question:'一根彩带长 2.4 米，平均剪成 6 段。每段长多少米？',level:'low'},
@@ -432,7 +486,7 @@ profile(){const p=S.profile;
 book(mistakes=mine()){
   if(BOOK_DEMO)return `<h2 class="view-heading">错题本分页示例</h2><p class="sub">共 40 个大类。展开「01 图形与几何」下的「圆环面积」，可以查看 42 道示例题的分批加载效果。</p><div id="mistakeGroups"></div>`;
   if(draft)return review();
-  return `<div class="row scan-card">
+  return `${SETTLEMENT_DEMO?'':`<div class="row scan-card">
     <button type="button" class="scan-camera-button" data-a="openCamera" ${scanning?'disabled':''}>
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.5"/></svg>
       添加错题
@@ -440,8 +494,8 @@ book(mistakes=mine()){
     <input type="file" id="scan-camera" accept="image/*" capture="environment" hidden ${scanning?'disabled':''}>
     <input type="file" id="scan" accept="image/*" hidden ${scanning?'disabled':''}>
     <span class="sub scan-status" role="status">${scanning?'识别中…':''}</span>
-  </div>
-  <section aria-label="已保存的错题"><div class="row subject-tools">${picker()}${mistakes.length?`<button type="button" class="tidy-button" data-a="tidy" aria-label="整理分类">
+  </div>`}
+  <section aria-label="已保存的错题"><div class="row subject-tools">${picker()}${mistakes.length&&!SETTLEMENT_DEMO?`<button type="button" class="tidy-button" data-a="tidy" aria-label="整理分类">
     <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h5v5H3zm9 0h5v5h-5zM3 12h5v5H3zm9 0h5v5h-5z"/></svg>整理</button>`:''}</div>
     ${mistakes.length?'<div id="mistakeGroups"></div>':'<p class="sub empty-book">暂无错题</p>'}</section>`;
 },
@@ -452,19 +506,23 @@ practice(){
   const subjects=`<div class="practice-subject-tools">${picker()}</div>`;
   if(!PRACTICE_DEMO&&!hasMistakes&&!recent&&!attempts.length&&!generating)
     return subjects+'<p class="sub empty-book">暂无错题</p>';
-  const {list,progress}=practicePlan(subj,S.mistakes,S.attempts);
+  const {list}=practicePlan(subj,S.mistakes,S.attempts);
   const historyOpen=view==='history';
-  const visible=practiceRows(p,progress),revealed=!!p&&revealedId===p.id;
-  const action=list.length||recent||generating?`<div class="row practice-actions">
+  const visible=practiceRows(p),revealed=!!p&&revealedId===p.id;
+  const pending=attempts.filter(a=>a.pendingSettlement).length;
+  const settleLabel=pending?`结算练习，待结算 ${pending} 道`:'结算练习';
+  const action=list.length||recent||generating?`
     <button class="practice-start-button" data-a="openPractice" ${generating?'disabled':''}>${generating?'出题中…':'出题'}</button>
     <button id="practiceHarder" class="practice-difficulty" type="button" role="switch" aria-checked="${harder}" data-a="togglePracticeDifficulty" ${generating?'disabled':''}>
       <img class="practice-difficulty-cat" src="challenge-cat.png?v=3" width="58" height="42" alt="">挑战
-    </button>
-    </div>`:
+    </button>`:
     `<p class="sub">${hasMistakes?'知识点已全部掌握':'暂无错题'}</p>`;
   const refresh=!PRACTICE_DEMO&&p&&list.length?`<div class="row practice-refresh"><button data-a="gen" ${generating?'disabled':''}>换一组</button></div>`:'';
   const errors=practiceErrors(attempts),correctCount=attempts.length-errors.length;
-  const controls=PRACTICE_DEMO?'':subjects+`<div class="card"><div class="row practice-controls">${action}
+  const controls=PRACTICE_DEMO?'':subjects+`<div class="card"><div class="row practice-controls"><div class="row practice-actions">${action}
+    <button type="button" class="practice-settle-button" data-a="settlePractice" title="${settleLabel}" aria-label="${settleLabel}" ${pending?'':'disabled'}>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m8.5 14 2.5 2.5 4.5-5"/></svg>
+    </button></div>
     <button id="practiceHistoryToggle" class="practice-history-toggle" data-a="togglePracticeHistory" aria-expanded="${historyOpen}" aria-controls="practiceErrorList" aria-label="查看错题，正确 ${correctCount} 题，错误 ${errors.length} 题">查看错题 <span class="practice-history-count"><span class="practice-history-correct">${correctCount}</span>/<span class="practice-history-wrong">${errors.length}</span></span></button>
     </div><p class="fish-feedback" role="status">${esc(feedback)}</p></div>
     <section id="practiceErrorList" class="practice-error-list" data-subject="${esc(subj)}" aria-label="练习错题" ${historyOpen?'':'hidden'}>${historyOpen?practiceHistoryList(errors):''}</section>`;
@@ -473,14 +531,14 @@ practice(){
     const checked=typeof correct==='boolean';
     return `<article class="card practice-question"><div class="question-line"><span class="question-number">${number}.</span><div class="pre practice-prompt">${esc(promptOnly(x.question))}</div>${revealed?`<button class="process-toggle" data-a="togglePracticeProcess" data-v="${esc(x.id)}" aria-expanded="${open}">${open?'收起过程':'看过程'}</button>`:''}</div>
     ${open?`<div class="pre solution-detail">${esc(x.process)}</div>`:''}${revealed&&!PRACTICE_DEMO?(checked?
-    `<p class="practice-result ${correct?'correct':'incorrect'}">${correct?'做对了':'做错了'}</p>`:
+    `<p class="practice-result ${correct?'correct':'incorrect'}" data-item="${esc(x.id)}">${correct?'做对了':'做错了'}</p>`:
     `<div class="row practice-mark"><button data-a="right" data-v="${esc(x.id)}">做对了</button><button data-a="wrong" data-v="${esc(x.id)}">做错了</button></div>`):''}</article>`;
   }).join('');
   const answers=visible.length?(revealed?`<section class="card practice-answers" id="practiceAnswers" tabindex="-1" aria-labelledby="practiceAnswersTitle">
     <div class="row question-heading"><h3 id="practiceAnswersTitle">答案</h3><button data-a="hidePracticeAnswers">收起答案</button></div>
     <dl class="answer-list">${visible.map(({item,number})=>`<div><dt>${number}.</dt><dd>${esc(savedPracticeAnswer(item))}</dd></div>`).join('')}</dl></section>`:
     '<div class="row practice-reveal"><button class="p" data-a="showPracticeAnswers">看答案</button></div>'):'';
-  return (PRACTICE_DEMO?demoMistakeStatuses():controls)+refresh+questions+answers;
+  return (PRACTICE_DEMO?demoMistakeStatuses():controls)+(SETTLEMENT_DEMO?settlementDemoStatus():'')+refresh+questions+answers;
 },
 set(){
   const c=AI.config,fixed=AI.isDeepSeek(c.base),preset=fixed?DEEPSEEK_BASE:c.base;
@@ -557,7 +615,7 @@ function render(){
   );
   mistakeObserver?.disconnect();
   mistakeObserver=null;
-  $('nav').innerHTML=DEMO?`<span class="demo-nav">${BOOK_DEMO?'错题本演示':'练习演示'}</span>`:Object.entries(TABS).map(([k,v])=>`<button class="${k===tab?'on':''}" data-a="tab" data-v="${k}" ${k===tab?'aria-current="page"':''}>${v}</button>`).join('');
+  $('nav').innerHTML=DEMO&&!SETTLEMENT_DEMO?`<span class="demo-nav">${BOOK_DEMO?'错题本演示':'练习演示'}</span>`:Object.entries(TABS).map(([k,v])=>`<button class="${k===tab?'on':''}" data-a="tab" data-v="${k}" ${k===tab?'aria-current="page"':''}>${v}</button>`).join('');
   $('settingsToggle').hidden=DEMO||tab==='set';
   $('settingsBack').hidden=tab!=='set';
   renderIdentity();$('main').innerHTML=views[tab](mistakes);
@@ -631,7 +689,7 @@ openPractice(){
 async showPracticeAnswers(){
   const state=practicePage(),p=latest();
   if(!p)return false;
-  const missing=practiceRows(p,practiceProgress(p.subject,S.mistakes,S.attempts)).filter(({item})=>!savedPracticeAnswer(item));
+  const missing=practiceRows(p).filter(({item})=>!savedPracticeAnswer(item));
   if(missing.length){
     const patches=PRACTICE_DEMO?missing.map(({item,number})=>({id:item.id,shortAnswer:DEMO_QUESTIONS[number-1].answer})):
       await AI.practiceAnswers(SUBJECTS[p.subject],missing);
@@ -669,6 +727,15 @@ togglePracticeHistory(){
   state.view=state.view==='history'?'':'history';
   render();
   $('practiceHistoryToggle').focus({preventScroll:true});
+  return false;
+},
+async settlePractice(){
+  const subject=subj;
+  const {bonus}=await DB.settlePractice(subject);
+  await reload();
+  if(!isPracticeVisible(subject)){if(bonus)renderPet();return false}
+  render();
+  if(bonus)showPracticeReward(document.querySelector('.practice-settle-button'),bonus,true);
   return false;
 },
 async clearFish(){
@@ -749,7 +816,8 @@ async gen(){
     const needsTags=list.some(m=>!m.point);
     const known=needsTags?knownPoints()[s]:[];
     const mastered=needsTags?[...progress.masteredPoints]:[];
-    const {items,tagged}=await AI.makePractice(SUBJECTS[s],list,limit,known,mastered,harder);
+    const {items,tagged}=SETTLEMENT_DEMO?{items:settlementDemoItems(list.slice(0,limit)),tagged:[]}:
+      await AI.makePractice(SUBJECTS[s],list,limit,known,mastered,harder);
     if(practicePages.get(s)!==state)return false;
     const taggedPoints=new Map(tagged.map(t=>[t.id,pointName(s,t.point)]));
     const current=taggedPoints.size?S.mistakes.map(m=>taggedPoints.has(m.id)?{...m,point:taggedPoints.get(m.id)}:m):S.mistakes;
@@ -903,6 +971,8 @@ if(BOOK_DEMO){
   S.fish=8;
   S.practices=[{id:'demo',subject:'math',createdAt:'2026-01-01T00:00:00.000Z',items:DEMO_QUESTIONS.map(({q},i)=>({id:'demo-'+(i+1),question:q,point:''}))}];
   render();
+}else if(SETTLEMENT_DEMO){
+  loadSettlementDemo().catch(error=>{console.error(error);alert('无法打开练习结算示例')});
 }else{
   localStorage.removeItem('cuoti.backupPassword'); // 清除早期预览版留下的密码
   migrateAccountSetting('githubToken','cuoti.githubToken');

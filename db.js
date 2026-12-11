@@ -14,7 +14,7 @@ const isAvatarImage=value=>typeof value==='string'&&value.length<=MAX_AVATAR_DAT
 const MAX_QUESTION_DIAGRAMS=4;
 const MAX_DIAGRAM_DATA_LENGTH=128*1024;
 const isQuestionDiagram=value=>typeof value==='string'&&value.length<=MAX_DIAGRAM_DATA_LENGTH&&/^data:image\/(?:png;base64,iVBORw0KGgo|webp;base64,UklGR|jpeg;base64,\/9j\/)[A-Za-z0-9+/]*={0,2}$/.test(value);
-const DEFAULT_REWARD={id:'fish',period:0,spent:0,affection:0};
+const DEFAULT_REWARD={id:'fish',period:0,spent:0,affection:0,settlementBonus:0};
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
 
 function migrateAccountSetting(name,legacyKey){
@@ -49,14 +49,14 @@ function forOwner(store,row){
   }
   if(store==='rewards'){
     const reward={...DEFAULT_REWARD,...row};
-    if(reward.id!=='fish'||[reward.period,reward.spent,reward.affection].some(n=>!Number.isSafeInteger(n)||n<0))throw new Error('小鱼干记录无效');
+    if(reward.id!=='fish'||[reward.period,reward.spent,reward.affection,reward.settlementBonus].some(n=>!Number.isSafeInteger(n)||n<0))throw new Error('小鱼干记录无效');
     return {...reward,accountId:OWNER_ACCOUNT};
   }
   return {...row,accountId:OWNER_ACCOUNT};
 }
 
 function fishBalance(attempts,reward){
-  let balance=0;
+  let balance=reward.settlementBonus??0;
   for(const a of attempts){
     if(a.practiceId&&a.itemId&&(a.fishPeriod??0)===reward.period&&typeof a.correct==='boolean')balance+=a.correct?1:-1;
   }
@@ -149,38 +149,16 @@ function updateFishReward(change){
   return done(tx).then(()=>updated)
 }
 
-function promotePracticeMistakes(tx,attempt){
-  const taxonomy=tx.objectStore('taxonomy').get(taxonomyKey(attempt.subject));
-  taxonomy.onsuccess=()=>{
-    const alias=taxonomy.result?.alias??{};
-    const name=point=>alias[point]||point;
-    const current={...attempt,point:name(attempt.point)};
-    const history=tx.objectStore('attempts').getAll();
-    history.onsuccess=()=>{
-      const wrong=history.result.filter(row=>row.subject===attempt.subject&&row.practiceId&&row.itemId&&row.correct===false)
-        .map(row=>({...row,point:name(row.point)}));
-      if(wrong.length<2)return;
-      const analyses=tx.objectStore('analyses'),questions=tx.objectStore('questions');
-      const related=analyses.getAll();
-      related.onsuccess=()=>{
-        for(const analysis of related.result){
-          const source={...analysis,point:name(analysis.point)};
-          if(analysis.level==='high'||!answerAppliesToQuestion(current,source))continue;
-          const original=questions.get(analysis.id);
-          original.onsuccess=()=>{
-            if(!original.result||original.result.deletedAt)return;
-            source.createdAt=original.result.createdAt;
-            if(wrong.filter(row=>answerAppliesToQuestion(row,source)).length>=2)
-              analyses.put({...analysis,level:'high',updatedAt:attempt.createdAt});
-          };
-        }
-      };
-    };
-  };
+function promotedMistakeIds(mistakes,pending,attempts){
+  const newWrong=pending.filter(a=>!a.correct);
+  const wrong=attempts.filter(a=>a.practiceId&&a.itemId&&a.correct===false);
+  if(!newWrong.length||wrong.length<2)return [];
+  return mistakes.filter(m=>m.level!=='high'&&newWrong.some(a=>answerAppliesToQuestion(a,m))&&
+    wrong.filter(a=>answerAppliesToQuestion(a,m)).length>=2).map(m=>m.id);
 }
 
 const DB={
-  open(){return new Promise((ok,no)=>{const r=indexedDB.open('cuoti',SCHEMA);
+  open(name='cuoti'){return new Promise((ok,no)=>{const r=indexedDB.open(name,SCHEMA);
     r.onupgradeneeded=e=>{
       if(!e.oldVersion){
         for(const name of STORES)r.result.createObjectStore(name,{keyPath:'id'});
@@ -190,7 +168,13 @@ const DB={
       // 旧版本的照片表留在原设备，应用和备份只使用 STORES 中的表。
       for(let v=e.oldVersion+1;v<=SCHEMA;v++)MIGRATIONS[v]?.(r.result,r.transaction);
     };
-    r.onsuccess=()=>{conn=r.result;conn.onversionchange=()=>conn.close();ok()};r.onerror=()=>no(r.error)})},
+    r.onsuccess=()=>{
+      conn=r.result;conn.onversionchange=()=>conn.close();
+      if(name!=='cuoti')window.addEventListener('pagehide',event=>{
+        if(!event.persisted){conn.close();indexedDB.deleteDatabase(name)}
+      });
+      ok();
+    };r.onerror=()=>no(r.error)})},
   async get(store,id){return forOwner(store,await req(conn.transaction(store).objectStore(store).get(id)))},
   async all(store){return (await req(conn.transaction(store).objectStore(store).getAll())).map(row=>forOwner(store,row))},
   async practiceResults(){
@@ -201,25 +185,64 @@ const DB={
   },
   recordPracticeAttempt(attempt){
     const row=forOwner('attempts',attempt);
-    const checkLevel=row.correct===false&&row.point;
-    const stores=checkLevel?['attempts','rewards','taxonomy','analyses','questions']:['attempts','rewards'];
-    const tx=conn.transaction(stores,'readwrite'),store=tx.objectStore('attempts');
+    const tx=conn.transaction(['attempts','rewards'],'readwrite'),store=tx.objectStore('attempts');
     let recorded=false;
     const previous=store.get(row.id);
     previous.onsuccess=()=>{
       if(previous.result)return;
       const reward=tx.objectStore('rewards').get('fish');
       reward.onsuccess=()=>{
-        store.add({...row,fishPeriod:reward.result?.period??0});
-        if(checkLevel)promotePracticeMistakes(tx,row);
+        store.add({...row,pendingSettlement:true,fishPeriod:reward.result?.period??0});
         recorded=true;
       };
     };
     return done(tx).then(()=>recorded)
   },
+  settlePractice(subject){
+    const tx=conn.transaction(['attempts','analyses','questions','taxonomy','rewards'],'readwrite');
+    const store=tx.objectStore('attempts'),analysisStore=tx.objectStore('analyses'),rewards=tx.objectStore('rewards');
+    const request=store.getAll(),result={settled:0,bonus:0};
+    request.onsuccess=()=>{
+      const rows=request.result.filter(row=>row.subject===subject);
+      const pending=rows.filter(row=>row.pendingSettlement&&row.practiceId&&row.itemId&&typeof row.correct==='boolean');
+      if(!pending.length)return;
+      const questions=tx.objectStore('questions').getAll(),analyses=analysisStore.getAll();
+      const taxonomy=tx.objectStore('taxonomy').get(taxonomyKey(subject)),reward=rewards.get('fish');
+      reward.onsuccess=()=>{
+        const byId=new Map(analyses.result.map(row=>[row.id,row]));
+        const alias=taxonomy.result?.alias??{},pointName=point=>alias[point]||point;
+        const normalize=row=>({...row,point:pointName(row.point)});
+        const mistakes=questions.result.filter(q=>!q.deletedAt&&(byId.get(q.id)?.subject||'math')===subject)
+          .map(q=>({id:q.id,subject,createdAt:q.createdAt,point:pointName(byId.get(q.id)?.point),level:mistakeLevel(byId.get(q.id)?.level)}));
+        const pendingIds=new Set(pending.map(row=>row.id));
+        const updated=rows.map(row=>pendingIds.has(row.id)?{...row,pendingSettlement:false}:row);
+        const promoted=new Set(promotedMistakeIds(mistakes,pending.map(normalize),updated.map(normalize)));
+        const before=practiceProgress(subject,mistakes,rows.map(normalize)).byQuestion;
+        const after=practiceProgress(subject,mistakes.map(m=>promoted.has(m.id)?{...m,level:'high'}:m),updated.map(normalize)).byQuestion;
+        const now=new Date().toISOString();
+        for(const m of mistakes){
+          const analysis=byId.get(m.id);
+          const wasPassed=before.get(m.id).mastered,passed=after.get(m.id).mastered;
+          const firstPass=!analysis?.passedOnce&&(wasPassed||passed);
+          if(firstPass&&passed&&!wasPassed)result.bonus++;
+          if(firstPass||promoted.has(m.id))analysisStore.put(forOwner('analyses',{
+            ...analysis,id:m.id,subject,level:promoted.has(m.id)?'high':m.level,
+            ...(firstPass?{passedOnce:true}:{}),updatedAt:now
+          }));
+        }
+        for(const row of updated)if(pendingIds.has(row.id))store.put(row);
+        if(result.bonus){
+          const current={...DEFAULT_REWARD,...reward.result};
+          rewards.put(forOwner('rewards',{...current,settlementBonus:current.settlementBonus+result.bonus}));
+        }
+        result.settled=pending.length;
+      };
+    };
+    return done(tx).then(()=>result);
+  },
   clearNegativeFish(){
     // 清零只开启新的结算期，保留好感度和历史作答。
-    return updateFishReward((balance,reward)=>balance<0?{...reward,period:reward.period+1,spent:0}:null)
+    return updateFishReward((balance,reward)=>balance<0?{...reward,period:reward.period+1,spent:0,settlementBonus:0}:null)
   },
   feedCat(){
     return updateFishReward((balance,reward)=>balance>0?{...reward,spent:reward.spent+1,affection:reward.affection+5}:null)

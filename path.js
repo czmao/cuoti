@@ -21,7 +21,7 @@ function practiceProgress(subject,mistakes,attempts){
     }
     byQuestion.set(m.id,{wrong:1,streak:0,practiced:false,mastered:false});
   }
-  const answers=attempts.filter(a=>a.subject===subject&&typeof a.correct==='boolean').sort((a,b)=>sortByNewest(b,a));
+  const answers=attempts.filter(a=>a.subject===subject&&typeof a.correct==='boolean'&&!a.pendingSettlement).sort((a,b)=>sortByNewest(b,a));
   for(const answer of answers){
     const related=Array.isArray(answer.questionIds)?[...new Set(answer.questionIds)].map(id=>byId.get(id)):
       answer.questionId?[byId.get(answer.questionId)]:byPoint.get(answer.point)||[];
