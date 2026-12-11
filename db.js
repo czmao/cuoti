@@ -186,17 +186,24 @@ const DB={
   recordPracticeAttempt(attempt){
     const row=forOwner('attempts',attempt);
     const tx=conn.transaction(['attempts','rewards'],'readwrite'),store=tx.objectStore('attempts');
-    let recorded=false;
+    let delta=0;
     const previous=store.get(row.id);
     previous.onsuccess=()=>{
-      if(previous.result)return;
+      const prior=previous.result;
+      if(prior?.correct===row.correct)return;
       const reward=tx.objectStore('rewards').get('fish');
       reward.onsuccess=()=>{
-        store.add({...row,pendingSettlement:true,fishPeriod:reward.result?.period??0});
-        recorded=true;
+        const period=reward.result?.period??0,fishPeriod=prior?(prior.fishPeriod??0):period;
+        const settledCorrect=prior?.pendingSettlement?prior.settledCorrect:prior?.correct;
+        const next={...(prior??row),correct:row.correct,fishPeriod,pendingSettlement:row.correct!==settledCorrect};
+        if(next.pendingSettlement&&typeof settledCorrect==='boolean')next.settledCorrect=settledCorrect;
+        else delete next.settledCorrect;
+        store.put(next);
+        const previousFish=prior?(prior.correct?1:-1):0;
+        if(fishPeriod===period)delta=(row.correct?1:-1)-previousFish;
       };
     };
-    return done(tx).then(()=>recorded)
+    return done(tx).then(()=>delta)
   },
   settlePractice(subject){
     const tx=conn.transaction(['attempts','analyses','questions','taxonomy','rewards'],'readwrite');
@@ -215,7 +222,12 @@ const DB={
         const mistakes=questions.result.filter(q=>!q.deletedAt&&(byId.get(q.id)?.subject||'math')===subject)
           .map(q=>({id:q.id,subject,createdAt:q.createdAt,point:pointName(byId.get(q.id)?.point),level:mistakeLevel(byId.get(q.id)?.level)}));
         const pendingIds=new Set(pending.map(row=>row.id));
-        const updated=rows.map(row=>pendingIds.has(row.id)?{...row,pendingSettlement:false}:row);
+        const updated=rows.map(row=>{
+          if(!pendingIds.has(row.id))return row;
+          const next={...row,pendingSettlement:false};
+          delete next.settledCorrect;
+          return next;
+        });
         const promoted=new Set(promotedMistakeIds(mistakes,pending.map(normalize),updated.map(normalize)));
         const before=practiceProgress(subject,mistakes,rows.map(normalize)).byQuestion;
         const after=practiceProgress(subject,mistakes.map(m=>promoted.has(m.id)?{...m,level:'high'}:m),updated.map(normalize)).byQuestion;

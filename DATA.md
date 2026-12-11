@@ -17,7 +17,7 @@ IndexedDB 数据库名 `cuoti`，当前版本 8。时间为 ISO 字符串。
 - attempts 作答结果：id(practiceId_itemId), practiceId, itemId, subject, point, questionIds?(关联的原题 ID), correct, createdAt
   - 新作答的 `pendingSettlement` 为 `true`，点「结算练习」后将当前科目的待结算标记改为 `false`。旧记录缺少该字段时视为已结算。
   - 同一道题再次做错时记一条：questionId, correct=false（不新增原题）
-  - 已提交的练习结果保持原记录。练习错题历史显示做错时对应的题目和参考答案，删除会移除这次作答结果，重新计算原题的掌握状态。
+  - 更正对错时更新同一条作答及其小鱼干贡献。已结算结果在再次结算前由 `settledCorrect` 保留，改回已结算结果时取消待结算。练习错题历史显示当前标为错的题目和参考答案，删除会移除这次作答，重新计算原题的掌握状态。
   - 练习结果的 `fishPeriod` 对应小鱼干结算期，旧记录默认为第 0 期。
 
 ## 分析层（可删除、可用新模型重做）

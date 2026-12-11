@@ -175,14 +175,20 @@ async function savePracticeDetails(p,patches){
 function showPracticeReward(anchor,delta,below=false){
   if(!anchor)return;
   const {left,right,top,bottom,height}=anchor.getBoundingClientRect();
-  const reward=document.createElement('span');
-  reward.className=`practice-reward ${delta>0?'correct':'incorrect'}${below?' centered':''}`;
-  reward.setAttribute('aria-hidden','true');
-  reward.innerHTML=`${delta>0?'+':'−'}${Math.abs(delta)}${FISH_COOKIE_REST}`;
-  reward.style.left=(scrollX+(below?(left+right)/2:right+8))+'px';
-  reward.style.top=(scrollY+(below?bottom+14:top+height/2))+'px';
-  reward.addEventListener('animationend',()=>reward.remove(),{once:true});
-  document.body.append(reward);
+  const amount=Math.abs(delta),correction=!below&&amount===2;
+  const x=scrollX+(below?(left+right)/2:left-8);
+  const y=scrollY+(below?bottom+14:top+height/2);
+  for(const [index,value] of (correction?[1,1]:[amount]).entries()){
+    const reward=document.createElement('span');
+    reward.className=`practice-reward ${delta>0?'correct':'incorrect'}${below?' centered':' beside'}`;
+    reward.setAttribute('aria-hidden','true');
+    reward.innerHTML=`${delta>0?'+':'−'}${value}${FISH_COOKIE_REST}`;
+    reward.style.left=(x-(correction?index*6:0))+'px';
+    reward.style.top=(y+(correction?(index*2-1)*8:0))+'px';
+    if(index)reward.style.animationDelay='120ms';
+    reward.addEventListener('animationend',()=>reward.remove(),{once:true});
+    document.body.append(reward);
+  }
 }
 
 async function record(itemId,correct){
@@ -193,15 +199,15 @@ async function record(itemId,correct){
     const m=find(id);
     return m?.subject===p.subject&&m.point===point;
   });
-  const recorded=await DB.recordPracticeAttempt({id:p.id+'_'+x.id,practiceId:p.id,itemId,subject:p.subject,point,correct,
+  const delta=await DB.recordPracticeAttempt({id:p.id+'_'+x.id,practiceId:p.id,itemId,subject:p.subject,point,correct,
     ...(questionIds?.length?{questionIds}:{}),createdAt:new Date().toISOString()});
-  if(recorded)state.feedback='';
+  state.feedback='';
   await reload();
   if(!isPracticeVisible(p.subject)){renderPet();return false}
   render();
-  if(recorded&&latest()?.id===p.id){
+  if(delta&&latest()?.id===p.id){
     const result=document.querySelector(`.practice-result[data-item="${CSS.escape(itemId)}"]`);
-    showPracticeReward(result,correct?1:-1);
+    showPracticeReward(result?.closest('.practice-mark'),delta);
   }
   return false;
 }
@@ -435,6 +441,10 @@ function settlementDemoStatus(){
     <ul>${mine().map(m=>`<li>${esc(m.point)} ${mistakeStatus(byQuestion.get(m.id))||'<span class="sub">待练习</span>'}</li>`).join('')}</ul></section>`;
 }
 
+function practiceMarkIcon(correct){
+  return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${correct?'m5 12.5 4.2 4.5L19.5 7':'m6.8 6.8 10.4 10.4m0-10.4L6.8 17.2'}"/></svg>`;
+}
+
 function demoMistakeStatuses(){
   const examples=[
     {question:'一根彩带长 2.4 米，平均剪成 6 段。每段长多少米？',level:'low'},
@@ -517,7 +527,9 @@ practice(){
       <img class="practice-difficulty-cat" src="challenge-cat.png?v=3" width="58" height="42" alt="">挑战
     </button>`:
     `<p class="sub">${hasMistakes?'知识点已全部掌握':'暂无错题'}</p>`;
-  const refresh=!PRACTICE_DEMO&&p&&list.length?`<div class="row practice-refresh"><button data-a="gen" ${generating?'disabled':''}>换一组</button></div>`:'';
+  const refresh=!PRACTICE_DEMO&&p&&list.length?`<div class="row practice-refresh"><button type="button" class="practice-icon-button" data-a="gen" aria-label="换一组">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 0 0-13.7-4.7L4 8m0-4v4h4m-4 6a8 8 0 0 0 13.7 4.7L20 16m0 4v-4h-4"/></svg>
+  </button></div>`:'';
   const errors=practiceErrors(attempts),correctCount=attempts.length-errors.length;
   const controls=PRACTICE_DEMO?'':subjects+`<div class="card"><div class="row practice-controls"><div class="row practice-actions">${action}
     <button type="button" class="practice-settle-button" data-a="settlePractice" title="${settleLabel}" aria-label="${settleLabel}" ${pending?'':'disabled'}>
@@ -528,11 +540,10 @@ practice(){
     <section id="practiceErrorList" class="practice-error-list" data-subject="${esc(subj)}" aria-label="练习错题" ${historyOpen?'':'hidden'}>${historyOpen?practiceHistoryList(errors):''}</section>`;
   const questions=visible.map(({item:x,number,correct})=>{
     const open=revealed&&openProcesses.has(x.id);
-    const checked=typeof correct==='boolean';
-    return `<article class="card practice-question"><div class="question-line"><span class="question-number">${number}.</span><div class="pre practice-prompt">${esc(promptOnly(x.question))}</div>${revealed?`<button class="process-toggle" data-a="togglePracticeProcess" data-v="${esc(x.id)}" aria-expanded="${open}">${open?'收起过程':'看过程'}</button>`:''}</div>
-    ${open?`<div class="pre solution-detail">${esc(x.process)}</div>`:''}${revealed&&!PRACTICE_DEMO?(checked?
-    `<p class="practice-result ${correct?'correct':'incorrect'}" data-item="${esc(x.id)}">${correct?'做对了':'做错了'}</p>`:
-    `<div class="row practice-mark"><button data-a="right" data-v="${esc(x.id)}">做对了</button><button data-a="wrong" data-v="${esc(x.id)}">做错了</button></div>`):''}</article>`;
+    return `<article class="card practice-question"><div class="question-line"><span class="question-number">${number}.</span><div class="pre practice-prompt">${esc(promptOnly(x.question))}</div>${revealed?`<button type="button" class="practice-icon-button process-toggle" data-a="togglePracticeProcess" data-v="${esc(x.id)}" aria-expanded="${open}" aria-label="${open?'收起过程':'看过程'}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`:''}</div>
+    ${open?`<div class="pre solution-detail">${esc(x.process)}</div>`:''}${revealed&&!PRACTICE_DEMO?`<div class="row practice-mark">${[true,false].map(value=>
+      `<button type="button" class="practice-icon-button practice-mark-icon ${value?'correct':'incorrect'}${correct===value?' practice-result':''}" data-a="${value?'right':'wrong'}" data-v="${esc(x.id)}" data-item="${esc(x.id)}" aria-pressed="${correct===value}" aria-label="${value?'做对了':'做错了'}">${practiceMarkIcon(value)}</button>`).join('')}</div>`:''}</article>`;
   }).join('');
   const answers=visible.length?(revealed?`<section class="card practice-answers" id="practiceAnswers" tabindex="-1" aria-labelledby="practiceAnswersTitle">
     <div class="row question-heading"><h3 id="practiceAnswersTitle">答案</h3><button data-a="hidePracticeAnswers">收起答案</button></div>

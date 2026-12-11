@@ -194,13 +194,16 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .fish-negative{color:#9d3c22}
 .fish-feedback{margin:8px 0 0;color:var(--ac);font-size:15px}
 .fish-feedback:empty{display:none}
-.practice-result{display:inline-block;margin:8px 0 0;padding:4px 10px;border-radius:8px;font-size:15px;font-weight:650}
-.practice-result.correct{color:#1d6549;background:#e6f5ec}
-.practice-result.incorrect{color:#8a391f;background:#fff0e4}
-.practice-reward{position:absolute;z-index:2;display:flex;align-items:center;gap:4px;pointer-events:none;transform:translateY(-50%);font-weight:700;animation:practice-reward-float 950ms ease-out both}
+.practice-icon-button{display:grid;place-items:center;flex:none;width:44px;min-height:var(--control-min-height);padding:0}
+.practice-mark-icon{color:var(--mark-color)}
+.practice-mark-icon.correct{--mark-color:#166547;--mark-fill:#e6f5ec}
+.practice-mark-icon.incorrect{--mark-color:#ae2c32;--mark-fill:#fcebed}
+.practice-result{border-color:var(--mark-color);background:var(--mark-fill)}
+.practice-reward{position:absolute;z-index:2;display:flex;align-items:center;gap:4px;pointer-events:none;opacity:0;transform:translateY(-50%);font-weight:700;animation:practice-reward-float 950ms ease-out forwards}
 .practice-reward.correct{color:#166547}
 .practice-reward.incorrect{color:#ae2c32}
 .practice-reward.centered{translate:-50% 0}
+.practice-reward.beside{translate:-100% 0}
 @keyframes practice-reward-float{0%,20%{opacity:1}100%{opacity:0;transform:translateY(calc(-50% - 18px))}}
 @keyframes practice-reward-fade{0%,20%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.practice-reward{animation-name:practice-reward-fade}}
@@ -210,8 +213,11 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .question-number{font-weight:650;color:#3c538c}
 .practice-prompt{font-size:18px}
 .practice-mark,.practice-reveal{margin-top:14px}
-.practice-reveal{justify-content:flex-end}
-.process-toggle{color:var(--ac);background:var(--ac-soft);border-color:#d1dcf5}
+.practice-mark,.practice-reveal{justify-content:flex-end}
+.practice-mark{width:max-content;margin-inline-start:auto}
+.process-toggle,.practice-refresh>.practice-icon-button{color:var(--ac)}
+.process-toggle[aria-expanded=true]{background:var(--ac-soft);border-color:#d1dcf5}
+.process-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
 .solution-detail{margin-top:14px;padding:12px 14px;border-left:3px solid #9ab1ee;border-radius:0 10px 10px 0;background:#f0f4ff}
 .practice-answers{border-color:#c9d7f4}
 .practice-answers h3{font-size:20px;color:var(--fg)}
@@ -308,6 +314,8 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
   button:hover:not(:disabled){border-color:#b7c8ed;background:var(--ac-soft)}
   button.practice-difficulty:hover:not(:disabled){background:transparent}
   button.p:hover:not(:disabled){background:var(--ac-hover);color:var(--on-ac)}
+  button.practice-mark-icon:hover:not(:disabled):not([aria-pressed=true]){background:var(--mark-fill);border-color:var(--mark-color)}
+  button.practice-result:hover:not(:disabled){background:var(--mark-fill);border-color:var(--mark-color)}
   .scan-camera-button:hover:not(:disabled){background:var(--card)}
   .main-nav button:hover:not(:disabled){background:transparent;color:var(--ac)}
   .subject-picker button:hover:not(:disabled){background:transparent;--subject-fill:var(--ac-soft);--subject-stroke:var(--ac-soft)}
@@ -364,15 +372,15 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
   </form>
 </dialog>
 <script src="subjects.js?v=21"></script>
-<script src="db.js?v=48"></script>
+<script src="db.js?v=50"></script>
 <script src="avatar.js"></script>
 <script src="camera.js"></script>
 <script src="diagrams.js"></script>
 <script src="backup.js?v=18"></script>
 <script src="ai.js?v=26"></script>
 <script src="dedup.js"></script>
-<script src="path.js?v=47"></script>
+<script src="path.js?v=50"></script>
 <script src="pet.js?v=41"></script>
-<script src="app.js?v=48"></script>
+<script src="app.js?v=53"></script>
 </body>
 </html>
