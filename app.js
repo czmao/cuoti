@@ -1,5 +1,6 @@
 // 界面层
 const TABS={book:'错题本',practice:'练习'};
+const DISCLOSURE_ICON=`<svg class="disclosure-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 const PROVIDERS={
   [DEEPSEEK_BASE]:'DeepSeek',
   'https://dashscope.aliyuncs.com/compatible-mode/v1':'通义千问（阿里云百炼）',
@@ -146,7 +147,7 @@ function practiceHistoryList(errors){
   }
   function details(key,kind,heading,content){
     return `<details class="${kind}" data-history-group="${esc(key)}" ${open.has(key)?'open':''}>
-      <summary>${heading}</summary>${content}
+      <summary>${heading}${DISCLOSURE_ICON}</summary>${content}
     </details>`;
   }
   return groupsByTopic(errors).map(([name,topics])=>{
@@ -363,7 +364,7 @@ function mountMistakeGroups(root,mistakes,previous){
     }
     group.dataset.fold=key;
     const summary=document.createElement('summary');
-    summary.innerHTML=heading;group.append(summary);
+    summary.innerHTML=heading+DISCLOSURE_ICON;group.append(summary);
     if(open.has(key)){
       group.open=true;mountChildren(group);
     }else{
@@ -443,6 +444,11 @@ function settlementDemoStatus(){
 
 function practiceMarkIcon(correct){
   return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${correct?'m5 12.5 4.2 4.5L19.5 7':'m6.8 6.8 10.4 10.4m0-10.4L6.8 17.2'}"/></svg>`;
+}
+
+function practiceMarks(id,correct){
+  return `<span class="row practice-mark">${[true,false].map(value=>
+    `<button type="button" class="practice-icon-button practice-mark-icon ${value?'correct':'incorrect'}${correct===value?' practice-result':''}" data-a="${value?'right':'wrong'}" data-v="${esc(id)}" data-item="${esc(id)}" aria-pressed="${correct===value}" aria-label="${value?'做对了':'做错了'}">${practiceMarkIcon(value)}</button>`).join('')}</span>`;
 }
 
 function demoMistakeStatuses(){
@@ -535,20 +541,22 @@ practice(){
     <button type="button" class="practice-settle-button" data-a="settlePractice" title="${settleLabel}" aria-label="${settleLabel}" ${pending?'':'disabled'}>
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m8.5 14 2.5 2.5 4.5-5"/></svg>
     </button></div>
-    <button id="practiceHistoryToggle" class="practice-history-toggle" data-a="togglePracticeHistory" aria-expanded="${historyOpen}" aria-controls="practiceErrorList" aria-label="查看错题，正确 ${correctCount} 题，错误 ${errors.length} 题">查看错题 <span class="practice-history-count"><span class="practice-history-correct">${correctCount}</span>/<span class="practice-history-wrong">${errors.length}</span></span></button>
+    <button id="practiceHistoryToggle" class="practice-history-toggle" data-a="openPracticeHistory" ${historyOpen?'aria-current="true"':''} aria-controls="practiceErrorList" aria-label="查看错题，正确 ${correctCount} 题，错误 ${errors.length} 题">查看错题 <span class="practice-history-count"><span class="practice-history-correct">${correctCount}</span>/<span class="practice-history-wrong">${errors.length}</span></span></button>
     </div><p class="fish-feedback" role="status">${esc(feedback)}</p></div>
     <section id="practiceErrorList" class="practice-error-list" data-subject="${esc(subj)}" aria-label="练习错题" ${historyOpen?'':'hidden'}>${historyOpen?practiceHistoryList(errors):''}</section>`;
-  const questions=visible.map(({item:x,number,correct})=>{
+  const questions=visible.map(({item:x,number})=>{
     const open=revealed&&openProcesses.has(x.id);
     return `<article class="card practice-question"><div class="question-line"><span class="question-number">${number}.</span><div class="pre practice-prompt">${esc(promptOnly(x.question))}</div>${revealed?`<button type="button" class="practice-icon-button process-toggle" data-a="togglePracticeProcess" data-v="${esc(x.id)}" aria-expanded="${open}" aria-label="${open?'收起过程':'看过程'}">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`:''}</div>
-    ${open?`<div class="pre solution-detail">${esc(x.process)}</div>`:''}${revealed&&!PRACTICE_DEMO?`<div class="row practice-mark">${[true,false].map(value=>
-      `<button type="button" class="practice-icon-button practice-mark-icon ${value?'correct':'incorrect'}${correct===value?' practice-result':''}" data-a="${value?'right':'wrong'}" data-v="${esc(x.id)}" data-item="${esc(x.id)}" aria-pressed="${correct===value}" aria-label="${value?'做对了':'做错了'}">${practiceMarkIcon(value)}</button>`).join('')}</div>`:''}</article>`;
+      ${DISCLOSURE_ICON}</button>`:''}</div>
+    ${open?`<div class="pre solution-detail">${esc(x.process)}</div>`:''}</article>`;
   }).join('');
-  const answers=visible.length?(revealed?`<section class="card practice-answers" id="practiceAnswers" tabindex="-1" aria-labelledby="practiceAnswersTitle">
-    <div class="row question-heading"><h3 id="practiceAnswersTitle">答案</h3><button data-a="hidePracticeAnswers">收起答案</button></div>
-    <dl class="answer-list">${visible.map(({item,number})=>`<div><dt>${number}.</dt><dd>${esc(savedPracticeAnswer(item))}</dd></div>`).join('')}</dl></section>`:
-    '<div class="row practice-reveal"><button class="p" data-a="showPracticeAnswers">看答案</button></div>'):'';
+  const answers=visible.length?`<section class="card practice-answers" id="practiceAnswers" aria-label="答案">
+    <button type="button" class="practice-answer-toggle" id="practiceAnswersToggle" data-a="${revealed?'hidePracticeAnswers':'showPracticeAnswers'}" aria-label="${revealed?'收起答案':'看答案'}" aria-expanded="${revealed}" aria-controls="practiceAnswersContent">
+      答案 ${DISCLOSURE_ICON}
+    </button>
+    <div id="practiceAnswersContent" ${revealed?'':'hidden'}>${revealed?`<dl class="answer-list">${visible.map(({item,number,correct})=>
+      `<div><dt>${number}.</dt><dd><span>${esc(savedPracticeAnswer(item))}</span>${PRACTICE_DEMO?'':practiceMarks(item.id,correct)}</dd></div>`).join('')}</dl>`:''}</div>
+  </section>`:'';
   return (PRACTICE_DEMO?demoMistakeStatuses():controls)+(SETTLEMENT_DEMO?settlementDemoStatus():'')+refresh+questions+answers;
 },
 set(){
@@ -711,13 +719,13 @@ async showPracticeAnswers(){
   if(!isPracticeVisible(p.subject))return false;
   render();
   $('practiceAnswers')?.scrollIntoView({block:'nearest'});
-  $('practiceAnswers')?.focus({preventScroll:true});
+  $('practiceAnswersToggle')?.focus({preventScroll:true});
   return false;
 },
 hidePracticeAnswers(){
   const state=practicePage();
   state.revealed='';state.openProcesses.clear();render();
-  document.querySelector('[data-a=showPracticeAnswers]')?.focus({preventScroll:true});
+  $('practiceAnswersToggle')?.focus({preventScroll:true});
   return false;
 },
 async togglePracticeProcess(id){
@@ -733,9 +741,10 @@ async togglePracticeProcess(id){
   state.openProcesses.add(id);
   if(!isPracticeVisible(p.subject))return false;
 },
-togglePracticeHistory(){
+openPracticeHistory(){
   const state=practicePage();
-  state.view=state.view==='history'?'':'history';
+  if(state.view==='history')return false;
+  state.view='history';
   render();
   $('practiceHistoryToggle').focus({preventScroll:true});
   return false;
