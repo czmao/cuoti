@@ -590,7 +590,7 @@ set(){
     </div>
     <input id="githubToken" type="password" autocomplete="off" value="${esc(GitBackup.token())}">
     <p id="tokenStatus" class="sub settings-status" role="status"></p>
-    <p class="sub">恢复会覆盖当前帐号在此浏览器中的错题和帐号资料。</p>
+    <p class="sub">保存和恢复会合并记录，保留只在一边存在的数据。</p>
   </details>
   <div class="row settings-actions"><button class="p" data-a="backupToGitHub">备份到 GitHub</button><button data-a="restoreFromGitHub">从 GitHub 恢复</button></div>
   <p id="backupStatus" class="sub settings-status" role="status"></p></div></div>`}
@@ -782,7 +782,7 @@ openProfile:()=>{if(tab==='profile')return false;profileAvatarDraft=S.profile.av
 closeProfile:()=>{tab=profileReturn},
 async saveProfile(){
   const nicknameField=$('nickname'),status=$('profileStatus'),nickname=nicknameField.value.trim(),avatar=profileAvatarDraft;
-  await DB.put({profiles:[{id:OWNER_ACCOUNT,nickname,avatar}]});
+  await DB.put({profiles:[{id:OWNER_ACCOUNT,nickname,avatar,updatedAt:new Date().toISOString()}]});
   S.profile=await DB.get('profiles',OWNER_ACCOUNT);
   renderIdentity();
   if(status.isConnected){nicknameField.value=S.profile.nickname;status.textContent='资料已保存'}
@@ -918,13 +918,12 @@ clearToken(){GitBackup.clearToken();$('githubToken').value='';$('tokenStatus').t
 async backupToGitHub(){const status=$('backupStatus');
   if(!GitBackup.destination())revealSettingField('backupRepository');
   else if(!GitBackup.token())revealSettingField('githubToken');
-  await GitBackup.save();status.textContent='已备份到 GitHub';return false},
+  await GitBackup.save();status.textContent='已合并备份到 GitHub';return false},
 async restoreFromGitHub(){const status=$('backupStatus');
   if(!GitBackup.destination())revealSettingField('backupRepository');
   const backup=await GitBackup.load();
-  if(!confirm('用 GitHub 备份覆盖此浏览器的错题和帐号资料？'))return false;
-  await DB.restore(backup);draft=null;practicePages.clear();await reload();
-  renderIdentity();renderPet();status.textContent='已从 GitHub 恢复';return false}
+  await DB.restore(backup);await reload();
+  renderIdentity();renderPet();status.textContent='已从 GitHub 合并到本地';return false}
 };
 
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;

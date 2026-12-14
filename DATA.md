@@ -17,7 +17,7 @@ IndexedDB 数据库名 `cuoti`，当前版本 8。时间为 ISO 字符串。
 - attempts 作答结果：id(practiceId_itemId), practiceId, itemId, subject, point, questionIds?(关联的原题 ID), correct, createdAt
   - 新作答的 `pendingSettlement` 为 `true`，点「结算练习」后将当前科目的待结算标记改为 `false`。旧记录缺少该字段时视为已结算。
   - 同一道题再次做错时记一条：questionId, correct=false（不新增原题）
-  - 更正对错时更新同一条作答及其小鱼干贡献。已结算结果在再次结算前由 `settledCorrect` 保留，改回已结算结果时取消待结算。练习错题历史显示当前标为错的题目和参考答案，删除会移除这次作答，重新计算原题的掌握状态。
+  - 更正对错时更新同一条作答及其小鱼干贡献。已结算结果在再次结算前由 `settledCorrect` 保留，改回已结算结果时取消待结算。删除练习错题后只留带 `deletedAt` 的记录标记，这次作答退出历史、鱼干和掌握状态计算。
   - 练习结果的 `fishPeriod` 对应小鱼干结算期，旧记录默认为第 0 期。
 
 ## 分析层（可删除、可用新模型重做）
@@ -38,6 +38,7 @@ IndexedDB 数据库名 `cuoti`，当前版本 8。时间为 ISO 字符串。
 
 - `rewards` 保存小鱼干和好感度 `{id: 'fish', period, spent, affection, settlementBonus}`。本期练习做对加 1、做错扣 1。结算时每道首次达到 PASS 的原题让 `settlementBonus` 加 1，并在分析记录写入 `passedOnce`。每喂一次猫，`spent` 加 1，`affection` 加 5。余额为负时清零会开启新的一期，结算奖励归零，保留首次通过标记、好感度和历史作答。
 - 备份包括帐号资料、原题、作答结果、分析、练习、分类、小鱼干和好感度。JSONL 第一行含帐号资料和版本信息，之后每行是 `{store, value}`。备份格式仍为版本 7，分类的备份主键仍用科目，恢复时转换成本地的帐号分类主键。
+- 上传先合并 GitHub 上已有的备份，恢复按主键合并到本地。冲突主要以记录时间选择版本，练习题明细与分类字段也各自合并。鱼干期数取较新的一期，同期累计计数与跨期好感度取较大的已记录值，避免把重复快照相加。
 - `admin` 固定使用 `czmao/cuoti` 的 `cuoti-backup` 分支下的 `backups/admin.jsonl`。可配置的备份位置、AI 接口配置和 GitHub 令牌按帐号存于当前浏览器的 `localStorage`。
 - 写入需要对所填仓库有 `Contents: Read and write` 权限的细粒度 GitHub 令牌。公开备份可直接读取。备份含裁剪后的头像和题目配图，不含凭据或整页照片。
 

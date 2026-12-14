@@ -54,6 +54,11 @@ const GitBackup=(()=>{
     return result;
   }
 
+  async function getBlob(target,entry,token){
+    const response=check(await request(target,'/git/blobs/'+encodeURIComponent(entry.sha),{token,accept:'application/vnd.github.raw+json'}));
+    return response.blob();
+  }
+
   async function getPublicBackup(target){
     const url='https://raw.githubusercontent.com/'+encodePath(target.repository)+'/refs/heads/'+
       encodePath(target.branch)+'/'+encodePath(target.path);
@@ -95,14 +100,20 @@ const GitBackup=(()=>{
       const selected=target();
       const token=GitBackup.token();
       if(!token)throw new Error('请先保存 GitHub 令牌');
-      const previous=await getFile(selected,token);
-      const content=base64(new Uint8Array(await (await DB.dump()).arrayBuffer()));
-      if(!previous)await ensureBranch(selected,token);
-      const result=await request(selected,selected.file,{token,method:'PUT',body:{
-        branch:selected.branch,message:'Update cuoti backup',content,sha:previous?.sha
-      }});
-      if(result.status===422&&(await getFile(selected,token))?.sha!==previous?.sha)throw new Error('其他设备已更新备份，请检查后再试');
-      check(result);
+      let previous=await getFile(selected,token);
+      for(let attempt=0;attempt<3;attempt++){
+        const existing=previous?await getBlob(selected,previous,token):null;
+        const content=base64(new Uint8Array(await (await DB.dump(existing)).arrayBuffer()));
+        if(!previous)await ensureBranch(selected,token);
+        const result=await request(selected,selected.file,{token,method:'PUT',body:{
+          branch:selected.branch,message:'Update cuoti backup',content,sha:previous?.sha
+        }});
+        if(result.status!==409&&result.status!==422){check(result);return}
+        const latest=await getFile(selected,token);
+        if(latest?.sha===previous?.sha)check(result);
+        previous=latest;
+      }
+      throw new Error('其他设备正在更新备份，请稍后再试');
     },
     async load(){
       const selected=target();
@@ -117,8 +128,7 @@ const GitBackup=(()=>{
       }
       if(!entry&&(token=GitBackup.token()))entry=await getFile(selected,token);
       if(!entry)throw lookupError??new Error('这个位置还没有错题备份');
-      const response=check(await request(selected,'/git/blobs/'+encodeURIComponent(entry.sha),{token,accept:'application/vnd.github.raw+json'}));
-      return response.blob();
+      return getBlob(selected,entry,token);
     }
   };
 })();

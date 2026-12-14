@@ -34,7 +34,7 @@ function forOwner(store,row){
     if(!nickname||nickname.length>24)throw new Error('昵称须为 1 至 24 个字符');
     const avatar=row.avatar==='🙂'?DEFAULT_PROFILE.avatar:row.avatar;
     if(avatar!==DEFAULT_PROFILE.avatar&&!LEGACY_AVATARS.includes(avatar)&&!isAvatarImage(avatar))throw new Error('头像图片无效');
-    return {id:OWNER_ACCOUNT,nickname,avatar};
+    return {id:OWNER_ACCOUNT,nickname,avatar,...(row.updatedAt?{updatedAt:row.updatedAt}:{})};
   }
   if(row.accountId!=null&&row.accountId!==OWNER_ACCOUNT)throw new Error('记录不属于主帐号 admin');
   if(store==='taxonomy'){
@@ -58,7 +58,7 @@ function forOwner(store,row){
 function fishBalance(attempts,reward){
   let balance=reward.settlementBonus??0;
   for(const a of attempts){
-    if(a.practiceId&&a.itemId&&(a.fishPeriod??0)===reward.period&&typeof a.correct==='boolean')balance+=a.correct?1:-1;
+    if(!a.deletedAt&&a.practiceId&&a.itemId&&(a.fishPeriod??0)===reward.period&&typeof a.correct==='boolean')balance+=a.correct?1:-1;
   }
   return balance-reward.spent;
 }
@@ -166,6 +166,73 @@ function rememberAnsweredPracticeItem(store,attempt){
   };
 }
 
+function backupRowTime(row){
+  return Math.max(...[row.createdAt,row.updatedAt,row.deletedAt].map(value=>Date.parse(value)||0));
+}
+
+function mergeBackupRow(store,current,incoming){
+  if(!current||!incoming)return current??incoming;
+  const newer=backupRowTime(current)>backupRowTime(incoming)?current:incoming;
+  const older=newer===current?incoming:current;
+  if(store==='profiles'){
+    const isDefault=row=>!row.updatedAt&&row.nickname===DEFAULT_PROFILE.nickname&&row.avatar===DEFAULT_PROFILE.avatar;
+    return isDefault(newer)&&!isDefault(older)?older:newer;
+  }
+  if(store==='rewards'){
+    const recent=current.period>incoming.period?current:incoming;
+    const fields=current.period===incoming.period?{
+      spent:Math.max(current.spent,incoming.spent),settlementBonus:Math.max(current.settlementBonus,incoming.settlementBonus)
+    }:{};
+    return {...recent,...fields,affection:Math.max(current.affection,incoming.affection)};
+  }
+  if(store==='taxonomy')return {...older,...newer,alias:{...older.alias,...newer.alias},category:{...older.category,...newer.category}};
+  if(store==='analyses')return {...older,...newer,...((older.passedOnce||newer.passedOnce)?{passedOnce:true}:{})};
+  if(store==='practiceItems')return {...older,...newer,...((older.answeredOnce||newer.answeredOnce)?{answeredOnce:true}:{})};
+  if(store==='practices')return {...older,...newer,items:mergeBackupRows('practiceItems',current.items??[],incoming.items??[])};
+  return newer;
+}
+
+function mergeBackupRows(store,current,incoming){
+  const merged=new Map(current.map(row=>[row.id,row]));
+  for(const row of incoming)merged.set(row.id,mergeBackupRow(store,merged.get(row.id),row));
+  return [...merged.values()];
+}
+
+async function readBackup(file){
+  const bad=()=>new Error('这不是有效的备份文件');
+  const data=Object.fromEntries(STORES.map(name=>[name,[]]));
+  let head=null,rest='';
+  const take=line=>{
+    if(!line.trim())return;
+    let record;
+    try{record=JSON.parse(line)}catch{throw bad()}
+    if(!record||typeof record!=='object'||Array.isArray(record))throw bad();
+    if(!head){head=record;if(head.schemaVersion>BACKUP_SCHEMA)throw new Error('备份来自更新的版本，请先联网更新应用');return}
+    if(record.store==='photos'&&(head.schemaVersion??0)<4)return;
+    if(!STORES.includes(record.store)||!record.value?.id)throw bad();
+    data[record.store].push(record.value);
+  };
+  const reader=file.stream().pipeThrough(new TextDecoderStream()).getReader();
+  try{
+    for(;;){
+      const {value,done:end}=await reader.read();
+      if(end)break;
+      const lines=(rest+value).split('\n');rest=lines.pop();lines.forEach(take);
+    }
+    take(rest);
+  }finally{await reader.cancel()}
+  if(head&&Array.isArray(head.mistakes)){
+    const legacy=fromV2(head.schemaVersion?head:fromV1(head));
+    for(const name of STORES)if(legacy[name])data[name]=legacy[name];
+  }else if(head?.app!=='cuoti')throw bad();
+  for(const name of STORES)data[name]=data[name].map(row=>{
+    const id=String(row.id).replace(/[^\w-]/g,'');
+    if(!id)throw bad();
+    return forOwner(name,{...row,id});
+  });
+  return {data,profile:forOwner('profiles',head.profile)};
+}
+
 const DB={
   open(name='cuoti'){return new Promise((ok,no)=>{const r=indexedDB.open(name,SCHEMA);
     r.onupgradeneeded=e=>{
@@ -190,7 +257,7 @@ const DB={
     const tx=conn.transaction(['attempts','rewards']);
     const [attempts,saved]=await Promise.all([req(tx.objectStore('attempts').getAll()),req(tx.objectStore('rewards').get('fish'))]);
     const reward={...DEFAULT_REWARD,...saved};
-    return {attempts:attempts.map(row=>forOwner('attempts',row)),balance:fishBalance(attempts,reward),affection:reward.affection};
+    return {attempts:attempts.filter(row=>!row.deletedAt).map(row=>forOwner('attempts',row)),balance:fishBalance(attempts,reward),affection:reward.affection};
   },
   recordPracticeAttempt(attempt){
     const row=forOwner('attempts',attempt);
@@ -198,13 +265,13 @@ const DB={
     let delta=0;
     const previous=store.get(row.id);
     previous.onsuccess=()=>{
-      const prior=previous.result;
+      const prior=previous.result?.deletedAt?null:previous.result;
       if(prior?.correct===row.correct)return;
       const reward=tx.objectStore('rewards').get('fish');
       reward.onsuccess=()=>{
         const period=reward.result?.period??0,fishPeriod=prior?(prior.fishPeriod??0):period;
         const settledCorrect=prior?.pendingSettlement?prior.settledCorrect:prior?.correct;
-        const next={...(prior??row),correct:row.correct,fishPeriod,pendingSettlement:row.correct!==settledCorrect};
+        const next={...(prior??row),correct:row.correct,fishPeriod,pendingSettlement:row.correct!==settledCorrect,updatedAt:new Date().toISOString()};
         if(next.pendingSettlement&&typeof settledCorrect==='boolean')next.settledCorrect=settledCorrect;
         else delete next.settledCorrect;
         store.put(next);
@@ -220,7 +287,7 @@ const DB={
     const store=tx.objectStore('attempts'),analysisStore=tx.objectStore('analyses'),rewards=tx.objectStore('rewards');
     const request=store.getAll(),result={settled:0,bonus:0};
     request.onsuccess=()=>{
-      const rows=request.result.filter(row=>row.subject===subject);
+      const rows=request.result.filter(row=>row.subject===subject&&!row.deletedAt);
       const pending=rows.filter(row=>row.pendingSettlement&&row.practiceId&&row.itemId&&typeof row.correct==='boolean');
       if(!pending.length)return;
       const questions=tx.objectStore('questions').getAll(),analyses=analysisStore.getAll();
@@ -231,17 +298,16 @@ const DB={
         const normalize=row=>({...row,point:pointName(row.point)});
         const mistakes=questions.result.filter(q=>!q.deletedAt&&(byId.get(q.id)?.subject||'math')===subject)
           .map(q=>({id:q.id,subject,createdAt:q.createdAt,point:pointName(byId.get(q.id)?.point),level:mistakeLevel(byId.get(q.id)?.level)}));
-        const pendingIds=new Set(pending.map(row=>row.id));
+        const pendingIds=new Set(pending.map(row=>row.id)),now=new Date().toISOString();
         const updated=rows.map(row=>{
           if(!pendingIds.has(row.id))return row;
-          const next={...row,pendingSettlement:false};
+          const next={...row,pendingSettlement:false,updatedAt:now};
           delete next.settledCorrect;
           return next;
         });
         const promoted=new Set(promotedMistakeIds(mistakes,pending.map(normalize),updated.map(normalize)));
         const before=practiceProgress(subject,mistakes,rows.map(normalize)).byQuestion;
         const after=practiceProgress(subject,mistakes.map(m=>promoted.has(m.id)?{...m,level:'high'}:m),updated.map(normalize)).byQuestion;
-        const now=new Date().toISOString();
         for(const m of mistakes){
           const analysis=byId.get(m.id);
           const wasPassed=before.get(m.id).mastered,passed=after.get(m.id).mastered;
@@ -275,17 +341,17 @@ const DB={
       const row=request.result;
       if(row?.practiceId&&row.itemId&&row.correct===false){
         rememberAnsweredPracticeItem(tx.objectStore('practices'),row);
-        store.delete(id);
+        store.put(forOwner('attempts',{id,subject:row.subject,deletedAt:new Date().toISOString()}));
       }
     };
     return done(tx)
   },
   savePracticeDetails(id,patches){
     const tx=conn.transaction('practices','readwrite'),store=tx.objectStore('practices');
-    const byId=new Map(patches.map(p=>[p.id,p])),request=store.get(id);
+    const byId=new Map(patches.map(p=>[p.id,p])),request=store.get(id),updatedAt=new Date().toISOString();
     request.onsuccess=()=>{
       const practice=request.result;
-      if(practice)store.put({...practice,items:practice.items.map(item=>({...item,...byId.get(item.id)}))});
+      if(practice)store.put({...practice,items:practice.items.map(item=>byId.has(item.id)?{...item,...byId.get(item.id),updatedAt}:item)});
     };
     return done(tx)
   },
@@ -306,12 +372,15 @@ const DB={
     return done(tx)
   },
   // 在同一事务中读取原题、分析和练习，避免备份混入不同时间的记录。
-  async dump(){
+  async dump(existing){
+    const remote=existing?await readBackup(existing):null;
     const tx=conn.transaction([...STORES,'profiles']);
     const [profile,...rows]=await Promise.all([req(tx.objectStore('profiles').get(OWNER_ACCOUNT)),...STORES.map(store=>req(tx.objectStore(store).getAll()))]);
-    const parts=[JSON.stringify({app:'cuoti',schemaVersion:BACKUP_SCHEMA,exportedAt:new Date().toISOString(),profile:forOwner('profiles',profile)})+'\n'];
+    const mergedProfile=mergeBackupRow('profiles',remote?.profile,forOwner('profiles',profile));
+    const parts=[JSON.stringify({app:'cuoti',schemaVersion:BACKUP_SCHEMA,exportedAt:new Date().toISOString(),profile:mergedProfile})+'\n'];
     STORES.forEach((store,i)=>{
-      for(const row of rows[i]){
+      const local=rows[i].map(row=>forOwner(store,row));
+      for(const row of mergeBackupRows(store,remote?.data[store]??[],local)){
         const value=forOwner(store,row);
         // 保留旧版可恢复的分类格式，本地取回后再使用帐号主键。
         if(store==='taxonomy'){
@@ -323,25 +392,18 @@ const DB={
     });
     return new Blob(parts,{type:'application/json'})},
   async restore(file){
-    const bad=()=>new Error('这不是有效的备份文件');
-    const data=Object.fromEntries(STORES.map(n=>[n,[]]));
-    let head=null,rest='';
-    const take=line=>{if(!line.trim())return;let o;try{o=JSON.parse(line)}catch(e){throw bad()}
-      if(!head){head=o;if(o.schemaVersion>BACKUP_SCHEMA)throw new Error('备份来自更新的版本，请先联网更新应用');return}
-      if(o.store==='photos'&&(head.schemaVersion??0)<4)return;
-      if(!STORES.includes(o.store)||!o.value?.id)throw bad();data[o.store].push(o.value)};
-    const reader=file.stream().pipeThrough(new TextDecoderStream()).getReader();
-    for(;;){const {value,done:end}=await reader.read();if(end)break;const lines=(rest+value).split('\n');rest=lines.pop();lines.forEach(take)}
-    take(rest);
-    if(head&&Array.isArray(head.mistakes)){
-      const legacy=fromV2(head.schemaVersion?head:fromV1(head));
-      for(const n of STORES)if(legacy[n])data[n]=legacy[n];
-    }
-    else if(head?.app!=='cuoti')throw bad();
-    const profile=forOwner('profiles',head.profile);
-    for(const n of STORES)data[n]=data[n].map(x=>forOwner(n,{...x,id:String(x.id).replace(/[^\w-]/g,'')}));
+    const {data,profile}=await readBackup(file);
     const tx=conn.transaction([...STORES,'profiles'],'readwrite');
-    for(const n of STORES){const s=tx.objectStore(n);s.clear();data[n].forEach(x=>s.put(x))}
-    if(profile)tx.objectStore('profiles').put(profile);
-    await done(tx)}
+    for(const [name,rows] of Object.entries({...data,profiles:profile?[profile]:[]})){
+      const store=tx.objectStore(name);
+      for(const row of mergeBackupRows(name,[],rows)){
+        const request=store.get(row.id);
+        request.onsuccess=()=>{
+          const current=forOwner(name,request.result),merged=mergeBackupRow(name,current,row);
+          if(merged!==current)store.put(merged);
+        };
+      }
+    }
+    await done(tx)
+  }
 };
