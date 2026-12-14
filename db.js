@@ -157,6 +157,15 @@ function promotedMistakeIds(mistakes,pending,attempts){
     wrong.filter(a=>answerAppliesToQuestion(a,m)).length>=2).map(m=>m.id);
 }
 
+function rememberAnsweredPracticeItem(store,attempt){
+  const request=store.get(attempt.practiceId);
+  request.onsuccess=()=>{
+    const practice=request.result;
+    if(practice?.subject!==attempt.subject||!practice.items?.some(item=>item.id===attempt.itemId&&!item.answeredOnce))return;
+    store.put({...practice,items:practice.items.map(item=>item.id===attempt.itemId?{...item,answeredOnce:true}:item)});
+  };
+}
+
 const DB={
   open(name='cuoti'){return new Promise((ok,no)=>{const r=indexedDB.open(name,SCHEMA);
     r.onupgradeneeded=e=>{
@@ -185,7 +194,7 @@ const DB={
   },
   recordPracticeAttempt(attempt){
     const row=forOwner('attempts',attempt);
-    const tx=conn.transaction(['attempts','rewards'],'readwrite'),store=tx.objectStore('attempts');
+    const tx=conn.transaction(['attempts','rewards','practices'],'readwrite'),store=tx.objectStore('attempts');
     let delta=0;
     const previous=store.get(row.id);
     previous.onsuccess=()=>{
@@ -199,6 +208,7 @@ const DB={
         if(next.pendingSettlement&&typeof settledCorrect==='boolean')next.settledCorrect=settledCorrect;
         else delete next.settledCorrect;
         store.put(next);
+        rememberAnsweredPracticeItem(tx.objectStore('practices'),row);
         const previousFish=prior?(prior.correct?1:-1):0;
         if(fishPeriod===period)delta=(row.correct?1:-1)-previousFish;
       };
@@ -260,10 +270,13 @@ const DB={
     return updateFishReward((balance,reward)=>balance>0?{...reward,spent:reward.spent+1,affection:reward.affection+5}:null)
   },
   deletePracticeError(id){
-    const tx=conn.transaction('attempts','readwrite'),store=tx.objectStore('attempts'),request=store.get(id);
+    const tx=conn.transaction(['attempts','practices'],'readwrite'),store=tx.objectStore('attempts'),request=store.get(id);
     request.onsuccess=()=>{
       const row=request.result;
-      if(row?.practiceId&&row.itemId&&row.correct===false)store.delete(id);
+      if(row?.practiceId&&row.itemId&&row.correct===false){
+        rememberAnsweredPracticeItem(tx.objectStore('practices'),row);
+        store.delete(id);
+      }
     };
     return done(tx)
   },

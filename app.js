@@ -409,14 +409,18 @@ function loadBookDemo(){
   for(let i=2;i<=40;i++)add(`综合练习 ${String(i).padStart(2,'0')}`,`计算题 ${i}`,`计算 ${i*12} ÷ 6。`);
 }
 
-function settlementDemoItems(mistakes){
+function settlementDemoItems(mistakes,history=new Map()){
   const previous=latest()?.items||[];
   return mistakes.map(m=>{
     const index=Number(m.id.slice('settlement-demo-'.length));
     const base=DEMO_QUESTIONS[index];
-    const {q,answer,process}=previous.some(item=>item.question===base.q)?DEMO_VARIANTS[index]:base;
+    const variant=DEMO_VARIANTS[index];
+    const choices=previous.some(item=>item.question===base.q)?[variant,base]:[base,variant];
+    const next=choices.find(({q})=>!history.has(practiceQuestionKey(q)));
+    if(!next)return null;
+    const {q,answer,process}=next;
     return {id:uid(),question:q,point:m.point,questionIds:[m.id],shortAnswer:answer,process};
-  });
+  }).filter(Boolean);
 }
 
 async function loadSettlementDemo(){
@@ -703,8 +707,11 @@ openPractice(){
   const state=practicePage();
   if(state.generating)return false;
   const recent=latest();
-  if(!recent||(recent.harder===true)!==state.harder)return acts.gen();
+  if(!recent||(recent.harder===true)!==state.harder||state.view==='no-new-questions')return acts.gen();
+  if(practiceRows(recent).every(({item,correct})=>item.answeredOnce||typeof correct==='boolean')&&
+    practicePlan(subj,S.mistakes,S.attempts).list.length)return acts.gen();
   state.view='questions';
+  state.feedback='';
 },
 async showPracticeAnswers(){
   const state=practicePage(),p=latest();
@@ -837,8 +844,12 @@ async gen(){
     const needsTags=list.some(m=>!m.point);
     const known=needsTags?knownPoints()[s]:[];
     const mastered=needsTags?[...progress.masteredPoints]:[];
-    const {items,tagged}=SETTLEMENT_DEMO?{items:settlementDemoItems(list.slice(0,limit)),tagged:[]}:
-      await AI.makePractice(SUBJECTS[s],list,limit,known,mastered,harder);
+    const history=answeredPracticeQuestions(s,S.practices,S.attempts);
+    const sourcePoints=new Set(list.map(m=>m.point).filter(Boolean));
+    const examples=[...history.values()].sort((a,b)=>Number(sourcePoints.has(pointName(s,b.point)))-Number(sourcePoints.has(pointName(s,a.point))))
+      .slice(0,12).map(item=>promptOnly(item.question).slice(0,600));
+    const {items,tagged}=SETTLEMENT_DEMO?{items:settlementDemoItems(list.slice(0,limit),history),tagged:[]}:
+      await AI.makePractice(SUBJECTS[s],list,limit,known,mastered,harder,examples);
     if(practicePages.get(s)!==state)return false;
     const taggedPoints=new Map(tagged.map(t=>[t.id,pointName(s,t.point)]));
     const current=taggedPoints.size?S.mistakes.map(m=>taggedPoints.has(m.id)?{...m,point:taggedPoints.get(m.id)}:m):S.mistakes;
@@ -851,16 +862,18 @@ async gen(){
       sources.get(m.point).push(id);
     }
     const order=new Map([...sources.keys()].map((point,index)=>[point,index]));
-    const kept=items.map(x=>({...x,point:pointName(s,x.point)}))
+    const candidates=items.map(x=>({...x,point:pointName(s,x.point)}))
       .filter(x=>x.question&&sources.has(x.point))
-      .sort((a,b)=>order.get(a.point)-order.get(b.point))
+      .sort((a,b)=>order.get(a.point)-order.get(b.point));
+    const kept=freshPracticeItems(s,candidates,current,answeredPracticeQuestions(s,S.practices,S.attempts))
       .slice(0,limit)
       .map(x=>({...x,questionIds:sources.get(x.point)}));
     const updates=[...taggedPoints].map(([id,point])=>({id,point,by:'ai',model,updatedAt:new Date().toISOString()}));
     if(!kept.length){
       if(updates.length)await DB.put({analyses:updates});
       await reload();
-      state.feedback='这次没有合适的新练习题';
+      if(state.view==='questions')state.view='no-new-questions';
+      state.feedback=candidates.length?'这次生成的题和原题或已做题重复，请重新出题':'这次没有合适的新练习题';
       return false;
     }
     await DB.put({analyses:updates,practices:[{id:uid(),subject:s,createdAt:new Date().toISOString(),model,harder,mistakeIds:list.map(m=>m.id),items:kept}]});
