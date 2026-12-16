@@ -82,7 +82,6 @@ function bindFishFeeding(source,target,feed){
     }
     drag.preview.style.left=event.clientX+'px';
     drag.preview.style.top=event.clientY+'px';
-    target.classList.toggle('is-drop-target',available()&&overHead(event));
   });
 
   function finish(event){
@@ -91,7 +90,6 @@ function bindFishFeeding(source,target,feed){
     drag.preview?.remove();
     drag=null;
     source.classList.remove('is-dragging');
-    target.classList.remove('is-drop-target');
     if(canFeed)feed();
   }
   for(const type of ['pointerup','pointercancel','lostpointercapture'])source.addEventListener(type,finish);
