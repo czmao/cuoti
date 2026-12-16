@@ -149,6 +149,7 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 .pet-target{--feed-time:1900ms;position:relative}
 .pet-head,.avatar-cat{background:url('pet-feed.png') no-repeat;background-size:2000% 100%;background-position:0 50%}
 .pet-head{width:66px;height:66px}
+.pet-target.is-drop-target .pet-head{border-radius:50%;box-shadow:0 0 0 2px #efb457}
 .pet-target[data-feed-angle="0"]{--bite-tilt:22deg;--bite-rest:12deg}
 .pet-target[data-feed-angle="1"]{--bite-tilt:-25deg;--bite-rest:-12deg}
 .pet-target[data-feed-angle="2"]{--bite-tilt:3deg;--bite-rest:0deg}
@@ -185,14 +186,15 @@ summary{min-height:44px;padding-block:8px;cursor:pointer}
 #fishReset{grid-column:1/-1}
 #fishReset:empty{display:none}
 #fishReset button{padding-inline:9px}
-.fish-reward .fish-treat{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;margin:0;padding:0;opacity:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.fish-treat{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:44px;height:44px;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+.fish-treat[aria-disabled=true]{opacity:.5;pointer-events:none}
+.fish-treat.is-dragging{cursor:grabbing}
+.fish-treat.is-dragging.is-last-fish .fish-cookie{visibility:hidden}
+.fish-drag-preview{position:fixed;z-index:5;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 2px 2px #75451f40)}
 .fish-cookie{display:grid;place-items:center;width:100%;pointer-events:none}
 .fish-cookie svg{width:29px;height:20px}
-.fish-treat:disabled+.fish-cookie{opacity:.5}
 .fish-icon{display:block;grid-area:1/1}
 .fish-highlight{visibility:hidden}
-.fish-treat:is(:focus-visible,:active)+.fish-cookie .fish-highlight{visibility:visible}
-.fish-treat:is(:focus-visible,:active)+.fish-cookie .fish-normal{visibility:hidden}
 .fish-negative{color:#9d3c22}
 .fish-feedback{margin:8px 0 0;color:var(--ac);font-size:15px}
 .fish-feedback:empty{display:none}
@@ -321,8 +323,8 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
   .main-nav button:hover:not(:disabled){background:transparent;color:var(--ac)}
   .subject-picker button:hover:not(:disabled){background:transparent;--subject-fill:var(--ac-soft);--subject-stroke:var(--ac-soft)}
   .subject-picker button[aria-pressed=true]:hover:not(:disabled){--subject-fill:var(--ac-hover);--subject-stroke:var(--ac-hover)}
-  .fish-treat:hover:not(:disabled)+.fish-cookie .fish-highlight{visibility:visible}
-  .fish-treat:hover:not(:disabled)+.fish-cookie .fish-normal{visibility:hidden}
+  .fish-treat:hover:not(.is-dragging) .fish-highlight{visibility:visible}
+  .fish-treat:hover:not(.is-dragging) .fish-normal{visibility:hidden}
 }
 @media(min-width:48rem){
   .answer-list{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -381,7 +383,7 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 <script src="ai.js?v=62"></script>
 <script src="dedup.js?v=62"></script>
 <script src="path.js?v=50"></script>
-<script src="pet.js?v=41"></script>
-<script src="app.js?v=63"></script>
+<script src="pet.js?v=64"></script>
+<script src="app.js?v=65"></script>
 </body>
 </html>

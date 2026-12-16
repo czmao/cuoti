@@ -56,3 +56,43 @@ function bindFloatingPet(dock,handle){
   observer.observe(header);
   return keepInView;
 }
+
+function bindFishFeeding(source,target,feed){
+  let drag=null;
+  const available=()=>source.getAttribute('aria-disabled')!=='true';
+  const overHead=event=>{
+    const {left,top,width,height}=target.getBoundingClientRect();
+    return Math.hypot(event.clientX-left-width/2,event.clientY-top-height/2)<=Math.min(width,height)/2;
+  };
+
+  source.addEventListener('pointerdown',event=>{
+    if(drag||!event.isPrimary||event.button!==0||!available())return;
+    event.preventDefault();
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,preview:null};
+    source.setPointerCapture(event.pointerId);
+  });
+  source.addEventListener('pointermove',event=>{
+    if(drag?.id!==event.pointerId)return;
+    if(!drag.preview){
+      if(Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<4)return;
+      drag.preview=source.querySelector('.fish-normal').cloneNode(true);
+      drag.preview.classList.add('fish-drag-preview');
+      document.body.append(drag.preview);
+      source.classList.add('is-dragging');
+    }
+    drag.preview.style.left=event.clientX+'px';
+    drag.preview.style.top=event.clientY+'px';
+    target.classList.toggle('is-drop-target',available()&&overHead(event));
+  });
+
+  function finish(event){
+    if(drag?.id!==event.pointerId)return;
+    const canFeed=event.type==='pointerup'&&drag.preview&&available()&&overHead(event);
+    drag.preview?.remove();
+    drag=null;
+    source.classList.remove('is-dragging');
+    target.classList.remove('is-drop-target');
+    if(canFeed)feed();
+  }
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])source.addEventListener(type,finish);
+}

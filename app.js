@@ -610,12 +610,11 @@ function renderPet(){
       <div class="pet-stats">
         <div class="pet-meter pet-affection"><output id="affection" aria-label="好感度"></output><span class="pet-symbol" id="affectionHeart" aria-hidden="true"><svg width="19" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.9 13C-1 8 5.7 1.4 10.4 6l1.6 1.6L13.6 6C18.3 1.4 25 8 20.1 13Z"/></svg></span></div>
         <div class="pet-meter fish-reward"><output id="fishBalance" aria-label="小鱼干余额"></output><span class="pet-symbol">
-          <button class="fish-treat" type="button" id="fishTreat" aria-label="喂小猫一条小鱼干"></button>
-          <span class="fish-cookie" aria-hidden="true">${FISH_COOKIE}</span>
+          <span class="fish-treat" id="fishTreat" role="img" aria-label="拖动鱼干到猫头喂食"><span class="fish-cookie" aria-hidden="true">${FISH_COOKIE}</span></span>
         </span></div>
         <div id="fishReset"></div>
       </div>`;
-    $('fishTreat').addEventListener('click',feedCat);
+    bindFishFeeding($('fishTreat'),$('petTarget'),feedCat);
     positionPet=bindFloatingPet(dock,$('petDragHandle'));
   }
   const affection=String(affectionBeforeFeed??S.affection),output=$('affection');
@@ -623,7 +622,9 @@ function renderPet(){
   const available=S.fish<0?S.fish:Math.max(0,S.fish-pendingFeeds);
   $('fishBalance').textContent=available;
   $('fishBalance').classList.toggle('fish-negative',S.fish<0);
-  $('fishTreat').disabled=available<=0;
+  const treat=$('fishTreat');
+  treat.setAttribute('aria-disabled',available<=0);
+  treat.classList.toggle('is-last-fish',available===1);
   const queue=$('petQueue'),visible=Math.min(pendingFeeds,5);
   if(queue.childElementCount!==visible)queue.innerHTML=FISH_COOKIE_REST.repeat(visible);
   const reset=$('fishReset');
