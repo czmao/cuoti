@@ -1,4 +1,5 @@
 // 界面层
+const APP_VERSION=67;
 const TABS={book:'错题本',practice:'练习'};
 const DISCLOSURE_ICON=`<svg class="disclosure-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 const PROVIDERS={
@@ -593,7 +594,8 @@ set(){
     <p class="sub">保存和恢复会合并记录，保留只在一边存在的数据。</p>
   </details>
   <div class="row settings-actions"><button class="p" data-a="backupToGitHub">备份到 GitHub</button><button data-a="restoreFromGitHub">从 GitHub 恢复</button></div>
-  <p id="backupStatus" class="sub settings-status" role="status"></p></div></div>`}
+  <p id="backupStatus" class="sub settings-status" role="status"></p></div></div>
+  <p class="sub settings-version">版本 v${APP_VERSION}</p>`}
 };
 function renderIdentity(){const p=S.profile;$('identity').innerHTML=DEMO?'<a class="demo-exit" href="./">返回错题本</a>':`<button class="identity-button" type="button" data-a="openProfile" aria-label="编辑主帐号资料"><span class="avatar" aria-hidden="true">${avatarContent(p.avatar)}</span><span class="identity-name">${esc(p.nickname)}</span></button>`}
 function renderPet(){
