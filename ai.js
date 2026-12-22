@@ -43,11 +43,11 @@ const AI={
   },
   parse(text){try{return JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1))}catch(e){throw new Error('结果格式有误，请重试')}},
   async readPhoto(image,known){
-    const guide=Object.entries(SUBJECTS).map(([k,v])=>`${k}=${v.name}（大类从 ${v.categories.join('、')} 中选；知识点${v.point}；已有知识点：${known[k].join('、')||'暂无'}）`).join('\n');
+    const guide=Object.entries(SUBJECTS).map(([k,v])=>`${k}=${v.name}（大类从 ${v.categories.join('、')} 中选；知识点：${v.point}；现有分类：${JSON.stringify(known[k])}）`).join('\n');
     const r=AI.parse(await AI.chat(`这是学生的试卷或作业照片，可能混有多个科目。逐题识别，不要合并。科目代码：
 ${guide}
 其他科目用 other。原图不会随题保存。每道题的 question 要能单独读懂，抄完整题干、选项和必要的阅读材料，并用文字描述作答所需的图形、表格数据和标注。题面里不要抄入学生作答、批改、参考答案或解析。看不清的地方写[看不清]，不要猜。
-按题目内容填大类 category、具体知识点 point，以及 1 至 3 个简短标签 tags，供以后分析题型或考查能力。同一知识点尽量沿用已有名称。wrong 表示批改痕迹：打叉或扣分为 true，打勾为 false，没有批改为 null。wrongAnswer 只填照片上学生写的答案。
+先判断每道题实际考查的能力，再在该科的现有分类中找匹配项。能归入已有知识点时，category 和 point 必须原样沿用对应的分类，不增设近义名称或移动现有考点。只有现有分类都不适用时才新建 point，优先放入已有大类；同批相同考点沿用同一个名称。tags 用 1 至 3 个简短标签记录题型或次要能力。wrong 表示批改痕迹：打叉或扣分为 true，打勾为 false，没有批改为 null。wrongAnswer 只填照片上学生写的答案。
 pitfall 有明确易错点时才写，用一句短话指出这题容易忽略的条件或常见的误解。不要给出正确选项、最终答案或解题步骤。没有明确易错点时，填空字符串。
 figureBoxes 只标出解题所需的非文字配图，例如几何图、必须看图才能理解的坐标图或图片选项。每张图用最小矩形装下图形及其字母、刻度等标注，排除题干、答案、批改和其他题目。每个矩形是 [左,上,右,下] 四个 0 至 1000 的数字，相对传入的整张图片，左上为 (0,0)，右下为 (1000,1000)。图彼此分开标，最多 ${MAX_QUESTION_DIAGRAMS} 个。纯文字题、能准确抄成文字的表格、装饰图和无法定位的图返回 []，不要框整页。
 只返回 JSON：{"questions":[{"subject":"math","question":"","wrongAnswer":"","correctAnswer":"","pitfall":"","category":"图形与几何","point":"三角形面积","tags":["面积计算"],"wrong":true,"figureBoxes":[[125,240,375,430]]}]}`,[image]));
@@ -60,9 +60,35 @@ figureBoxes 只标出解题所需的非文字配图，例如几何图、必须�
     const r=AI.parse(await AI.chat(`判断每道新题是否和某道已有题是同一道题（只是抄写、标点或识别略有出入）。数字、条件、问法不同就不是同一道。${JSON.stringify(data)}\n只返回 JSON：{"results":[{"n":1,"same":0}]}，same 为已有题编号，没有则为 0`));
     return r.results||[];
   },
-  async classify(subject,points){
-    const r=AI.parse(await AI.chat(`整理${subject.name}的知识点名称：${JSON.stringify(points)}\n划分方式：${subject.point}。把意思相同的名称归并为其中一个（只归并确实相同的，不要把不同能力并在一起），并按题目内容为每个归并后的名称从 ${subject.categories.join('、')} 中选一个大类。\n只返回 JSON：{"items":[{"from":"原名称","to":"归并后名称","category":"大类"}]}，from 必须覆盖全部原名称`));
-    return (r.items||[]).filter(x=>points.includes(x.from)&&x.to).map(x=>({from:x.from,to:String(x.to).trim(),category:String(x.category??'').trim()}));
+  async classify(subject,topics){
+    const standards=subject.classifications??[];
+    const aliases=new Map(standards.flatMap(({point,category,aliases})=>
+      [point,...aliases].map(from=>[from,{from,to:point,category}])));
+    const items=[],pending=[];
+    for(const topic of topics){
+      const match=aliases.get(topic.point);
+      if(match)items.push(match);
+      else pending.push(topic);
+    }
+    if(pending.length){
+      const names=standards.map(({category,point})=>({category,point}));
+      const r=AI.parse(await AI.chat(`整理${subject.name}的知识点分类。待整理的大类、知识点名称及代表题：${JSON.stringify(pending)}\n可优先归入这些标准考点：${JSON.stringify(names)}。划分方式：${subject.point}。参考代表题，只归并考查同一种能力的知识点。各考点从 ${subject.categories.join('、')} 中选一个大类。可使用比旧名更稳定的新名称；同一批里所有归到一起的条目都直接写同一个最终名称。\n只返回 JSON：{"items":[{"from":"原名称","to":"最终名称","category":"大类"}]}。每个待整理的原知识点恰好出现一次，保留的名称也要返回。`));
+      const needed=new Set(pending.map(t=>t.point));
+      for(const x of Array.isArray(r.items)?r.items:[]){
+        if(!needed.has(x?.from))continue;
+        const to=typeof x.to==='string'?x.to.trim():'';
+        const match=aliases.get(to);
+        items.push({from:x.from,to:match?.to??to,category:match?.category??(typeof x.category==='string'?x.category.trim():'')});
+      }
+    }
+    const byFrom=new Map(items.map(x=>[x.from,x])),byTarget=new Map();
+    if(items.length!==topics.length||byFrom.size!==topics.length)throw new Error('分类结果不完整，请再试一次');
+    for(const {to,category} of items){
+      if(!to||!subject.categories.includes(category)||(byFrom.has(to)&&byFrom.get(to).to!==to)||
+        (byTarget.has(to)&&byTarget.get(to)!==category))throw new Error('分类结果不一致，请再试一次');
+      byTarget.set(to,category);
+    }
+    return items;
   },
   async makePractice(subject,mistakes,limit,known,mastered,harder=false,answered=[]){
     const data=mistakes.map((m,i)=>({序号:i+1,知识点:m.point,题目:m.question,易错点:m.pitfall||undefined}));

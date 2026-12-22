@@ -1,5 +1,5 @@
 // 界面层
-const APP_VERSION=67;
+const APP_VERSION=68;
 const TABS={book:'错题本',practice:'练习'};
 const DISCLOSURE_ICON=`<svg class="disclosure-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 const PROVIDERS={
@@ -88,15 +88,27 @@ const pointName=(s,p)=>S.tax[s]?.alias?.[p]||p;
 const category=(s,p)=>S.tax[s]?.category?.[p]||S.categories.get(topicKey(s,p))||'';
 const again=m=>({id:uid(),questionId:m.id,subject:m.subject,point:m.point,correct:false,createdAt:new Date().toISOString()});
 const knownPoints=()=>Object.fromEntries(Object.keys(SUBJECTS).map(k=>[k,[...new Set(S.mistakes.filter(m=>m.subject===k&&!m.deletedAt&&m.point).map(m=>m.point))]]));
+const knownClassifications=()=>Object.fromEntries(Object.entries(knownPoints()).map(([subject,points])=>[
+  subject,points.map(point=>({point,category:category(subject,point)}))
+]));
+function useIntakeClassification(item,batchCategories){
+  const point=pointName(item.subject,item.point.trim());
+  if(!point)return;
+  const key=topicKey(item.subject,point);
+  const name=category(item.subject,point)||batchCategories.get(key)||item.category.trim();
+  item.point=point;
+  item.category=name;
+  if(name)batchCategories.set(key,name);
+}
 async function recognize(file){
   const src=URL.createObjectURL(file),image=new Image();
   try{
     image.src=src;
     try{await image.decode()}catch{throw new Error('图片读取失败')}
     const preview=photoPreview(image),model=AI.config.model;
-    const items=await AI.readPhoto(preview,knownPoints());
+    const items=await AI.readPhoto(preview,knownClassifications()),batchCategories=new Map();
     for(const q of items){
-      q.category=category(q.subject,pointName(q.subject,q.point))||q.category;
+      useIntakeClassification(q,batchCategories);
       q.tagText=cleanTags(q.tags).join('，');
       q.diagrams=cropQuestionDiagrams(image,q.figureBoxes);
     }
@@ -584,7 +596,7 @@ set(){
       ${field('backupPath','文件路径',backup.path,fixedBackup)}
     </div>
     ${fixedBackup?'':`<div class="row settings-actions"><span id="backupLocationStatus" class="sub" role="status"></span><button data-a="saveBackupLocation">保存位置</button></div>`}
-    <p class="sub">公开仓库的备份可公开读取。备份含头像和题目配图。</p>
+    <p class="sub">公开仓库的备份可公开读取。备份含分类、头像和题目配图。</p>
     <div class="settings-token-row">
       <label for="githubToken"><span>GitHub 令牌</span><span class="settings-token-note">（仅存此浏览器）</span></label>
       <div class="row settings-token-buttons"><button data-a="saveToken">保存令牌</button><button data-a="clearToken">清除令牌</button></div>
@@ -802,12 +814,13 @@ removeDiagram(v){
 },
 async keepAll(){const chosen=draft.items.filter(q=>q.keep);
   if(!chosen.length)throw new Error('请勾选要保存的题');
-  const now=new Date().toISOString(),rows=[],repeats=[];
+  const now=new Date().toISOString(),rows=[],repeats=[],batchCategories=new Map();
   for(const c of chosen){
     if(!c.subject){revealReviewField(c,'subject');throw new Error('请修改不支持的科目，或取消勾选')}
     const existing=!c.isNew&&find(c.dupOf);
     if(existing&&!existing.deletedAt)repeats.push(again(existing));
     else{
+      useIntakeClassification(c,batchCategories);
       const missing=['question','category','point'].find(key=>!c[key].trim());
       if(missing){revealReviewField(c,missing);throw new Error('请填写勾选新题的题干、大类和知识点')}
       rows.push({c,id:uid()});
@@ -890,11 +903,24 @@ async gen(){
     if(isPracticeVisible(s))render();
   }
 },
-async tidy(){const s=subj,points=[...new Set([...knownPoints()[s],...S.attempts.filter(a=>a.subject===s&&a.point).map(a=>a.point)])];
-  if(!points.length)throw new Error('还没有可整理的知识点');
-  const items=await AI.classify(SUBJECTS[s],points);if(!items.length)throw new Error('没有得到分类结果，请再试一次');
+async tidy(){
+  const s=subj,examples=new Map();
+  for(const m of mine()){
+    if(!m.point)continue;
+    if(!examples.has(m.point))examples.set(m.point,[]);
+    const group=examples.get(m.point);
+    if(group.length>=2)continue;
+    const q=(m.question??'').trim();
+    group.push({question:q.length<=400?q:q.slice(0,180)+'…'+q.slice(-200),pitfall:m.pitfall||undefined});
+  }
+  const points=new Set([...examples.keys(),...S.attempts.filter(a=>a.subject===s&&a.point).map(a=>a.point)]);
+  if(!points.size)throw new Error('还没有可整理的知识点');
+  const topics=[...points].map(point=>({point,category:category(s,point),examples:examples.get(point)??[]}));
+  const items=await AI.classify(SUBJECTS[s],topics);
   const merges=items.filter(x=>x.from!==x.to);
-  if(!confirm(merges.length?'更新分类并合并以下知识点？\n'+merges.map(x=>x.from+' → '+x.to).join('\n'):'更新大类？'))return false;
+  const changes=items.filter(x=>x.from!==x.to||category(s,x.from)!==x.category);
+  if(!changes.length){alert('分类无需调整');return false}
+  if(!confirm('更新以下分类？\n'+changes.map(x=>x.from+' → '+x.category+' / '+x.to).join('\n')))return false;
   const old=S.tax[s]||{alias:{},category:{}},map=Object.fromEntries(items.map(x=>[x.from,x.to]));
   const alias=Object.fromEntries(Object.entries(old.alias).map(([k,v])=>[k,map[v]||v]));
   for(const x of merges)alias[x.from]=x.to;
