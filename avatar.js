@@ -1,6 +1,6 @@
 const AVATAR_ACCEPT='image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif';
 const AVATAR_MAX_FILE=20*1024*1024;
-const AVATAR_MAX_EDGE=128;
+const AVATAR_MAX_EDGE=640;
 
 async function isAvatarFile(file){
   const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
@@ -23,10 +23,25 @@ async function cropAvatar(file,input){
 }
 
 function paintAvatar(canvas,image,area){
-  const size=canvas.width,context=canvas.getContext('2d');
+  const {width,height}=canvas,context=canvas.getContext('2d');
   context.fillStyle='#fff';
-  context.fillRect(0,0,size,size);
-  context.drawImage(image,...area,0,0,size,size);
+  context.fillRect(0,0,width,height);
+  context.drawImage(image,...area,0,0,width,height);
+}
+
+function compressAvatar(image){
+  const width=image.naturalWidth,height=image.naturalHeight,longest=Math.max(width,height);
+  const canvas=document.createElement('canvas');
+  for(let edge=Math.min(longest,AVATAR_MAX_EDGE);edge>=1;edge=Math.floor(edge*.75)){
+    canvas.width=Math.max(1,Math.round(width*edge/longest));
+    canvas.height=Math.max(1,Math.round(height*edge/longest));
+    paintAvatar(canvas,image,[0,0,width,height]);
+    for(const quality of [.85,.72,.60]){
+      const avatar=canvas.toDataURL('image/jpeg',quality);
+      if(isAvatarImage(avatar))return avatar;
+    }
+  }
+  throw new Error('头像生成失败，请换一张图片');
 }
 
 function showAvatarCrop(image){
@@ -84,13 +99,9 @@ function showAvatarCrop(image){
     preview.getContext('2d').clearRect(0,0,preview.width,preview.height);
     if(dialog.returnValue!=='apply'){resolve(null);return}
     try{
-      const selection=area(),size=Math.max(1,Math.min(AVATAR_MAX_EDGE,Math.floor(selection[2])));
-      const canvas=document.createElement('canvas');
-      canvas.width=canvas.height=size;
-      paintAvatar(canvas,image,selection);
-      const avatar=canvas.toDataURL('image/jpeg',.82);
-      if(!isAvatarImage(avatar))throw new Error('头像生成失败，请换一张图片');
-      resolve(avatar);
+      const [left,top,side]=area();
+      const avatarFrame={x:left/width,y:top/height,width:side/width,height:side/height};
+      resolve({avatar:compressAvatar(image),avatarFrame});
     }catch(error){reject(error)}
   },{once:true}));
 }

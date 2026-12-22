@@ -11,6 +11,13 @@ const LEGACY_AVATARS=['🐱','🐶','🐼','🦊','🐰','🦉','🌻'];
 const DEFAULT_PROFILE={id:OWNER_ACCOUNT,nickname:'admin',avatar:'cat'};
 const MAX_AVATAR_DATA_LENGTH=64*1024;
 const isAvatarImage=value=>typeof value==='string'&&value.length<=MAX_AVATAR_DATA_LENGTH&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(value);
+function avatarFrameFrom(value){
+  if(!value||typeof value!=='object')return null;
+  const {x,y,width,height}=value;
+  if(![x,y,width,height].every(Number.isFinite)||x<0||y<0||width<1e-6||height<1e-6||
+    x+width>1+1e-8||y+height>1+1e-8)return null;
+  return {x,y,width,height};
+}
 const MAX_QUESTION_DIAGRAMS=4;
 const MAX_DIAGRAM_DATA_LENGTH=128*1024;
 const isQuestionDiagram=value=>typeof value==='string'&&value.length<=MAX_DIAGRAM_DATA_LENGTH&&/^data:image\/(?:png;base64,iVBORw0KGgo|webp;base64,UklGR|jpeg;base64,\/9j\/)[A-Za-z0-9+/]*={0,2}$/.test(value);
@@ -34,7 +41,8 @@ function forOwner(store,row){
     if(!nickname||nickname.length>24)throw new Error('昵称须为 1 至 24 个字符');
     const avatar=row.avatar==='🙂'?DEFAULT_PROFILE.avatar:row.avatar;
     if(avatar!==DEFAULT_PROFILE.avatar&&!LEGACY_AVATARS.includes(avatar)&&!isAvatarImage(avatar))throw new Error('头像图片无效');
-    return {id:OWNER_ACCOUNT,nickname,avatar,...(row.updatedAt?{updatedAt:row.updatedAt}:{})};
+    const avatarFrame=isAvatarImage(avatar)?avatarFrameFrom(row.avatarFrame):null;
+    return {id:OWNER_ACCOUNT,nickname,avatar,...(avatarFrame?{avatarFrame}:{}),...(row.updatedAt?{updatedAt:row.updatedAt}:{})};
   }
   if(row.accountId!=null&&row.accountId!==OWNER_ACCOUNT)throw new Error('记录不属于主帐号 admin');
   if(store==='taxonomy'){
@@ -176,7 +184,9 @@ function mergeBackupRow(store,current,incoming){
   const older=newer===current?incoming:current;
   if(store==='profiles'){
     const isDefault=row=>!row.updatedAt&&row.nickname===DEFAULT_PROFILE.nickname&&row.avatar===DEFAULT_PROFILE.avatar;
-    return isDefault(newer)&&!isDefault(older)?older:newer;
+    if(isDefault(newer)&&!isDefault(older))return older;
+    if(newer.avatar===older.avatar&&!newer.avatarFrame&&older.avatarFrame)return {...newer,avatarFrame:older.avatarFrame};
+    return newer;
   }
   if(store==='rewards'){
     const recent=current.period>incoming.period?current:incoming;

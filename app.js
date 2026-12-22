@@ -1,5 +1,5 @@
 // 界面层
-const APP_VERSION=70;
+const APP_VERSION=71;
 const TABS={book:'错题本',practice:'练习'};
 const DISCLOSURE_ICON=`<svg class="disclosure-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 const PROVIDERS={
@@ -50,7 +50,7 @@ const FISH_BITE_SHAPES=`<svg class="pet-bite-shapes" aria-hidden="true" width="0
     <path d="${FISH_BITE_LEFT} C.452 .542 .476 .554 .50 .56 C.48 .62 .43 .69 .43 .76 Q.43 .90 .49 1 H0 Z"/>
   </clipPath>
 </defs></svg>`;
-let draft=null,scanning=false,tab='book',profileReturn='book',profileAvatarDraft=DEFAULT_PROFILE.avatar,subj='math';
+let draft=null,scanning=false,tab='book',profileReturn='book',profileAvatarDraft=DEFAULT_PROFILE,subj='math';
 let feedingCat=false,pendingFeeds=0,affectionBeforeFeed=null;
 let positionPet;
 let settingsReturn={tab:'book',scroll:0};
@@ -301,10 +301,12 @@ function levelPicker(name,value,questionId){
     </label>`).join('')}
   </div>`;
 }
-function avatarContent(avatar){
+function avatarContent({avatar,avatarFrame}){
   if(avatar===DEFAULT_PROFILE.avatar)return '<span class="avatar-cat"></span>';
-  if(isAvatarImage(avatar))return `<img src="${esc(avatar)}" alt="">`;
-  return esc(avatar);
+  if(!isAvatarImage(avatar))return esc(avatar);
+  if(!avatarFrame)return `<img src="${esc(avatar)}" alt="">`;
+  const {x,y,width,height}=avatarFrame;
+  return `<img class="avatar-positioned" src="${esc(avatar)}" alt="" style="width:${100/width}%;height:${100/height}%;left:${-100*x/width}%;top:${-100*y/height}%">`;
 }
 function useProfileAvatar(avatar){
   profileAvatarDraft=avatar;
@@ -615,7 +617,7 @@ set(){
       ${field('backupPath','文件路径',backup.path,fixedBackup)}
     </div>
     ${fixedBackup?'':`<div class="row settings-actions"><span id="backupLocationStatus" class="sub" role="status"></span><button data-a="saveBackupLocation">保存位置</button></div>`}
-    <p class="sub">公开仓库的备份可公开读取。备份含分类、头像和题目配图。</p>
+    <p class="sub">公开仓库的备份可公开读取。备份含分类、压缩后的头像整图和题目配图。</p>
     <div class="settings-token-row">
       <label for="githubToken"><span>GitHub 令牌</span><span class="settings-token-note">（仅存此浏览器）</span></label>
       <div class="row settings-token-buttons"><button data-a="saveToken">保存令牌</button><button data-a="clearToken">清除令牌</button></div>
@@ -628,7 +630,7 @@ set(){
   <p id="backupStatus" class="sub settings-status" role="status"></p></div></div>
   <p class="sub settings-version">版本 v${APP_VERSION}</p>`}
 };
-function renderIdentity(){const p=S.profile;$('identity').innerHTML=DEMO?'<a class="demo-exit" href="./">返回错题本</a>':`<button class="identity-button" type="button" data-a="openProfile" aria-label="编辑主帐号资料"><span class="avatar" aria-hidden="true">${avatarContent(p.avatar)}</span><span class="identity-name">${esc(p.nickname)}</span></button>`}
+function renderIdentity(){const p=S.profile;$('identity').innerHTML=DEMO?'<a class="demo-exit" href="./">返回错题本</a>':`<button class="identity-button" type="button" data-a="openProfile" aria-label="编辑主帐号资料"><span class="avatar" aria-hidden="true">${avatarContent(p)}</span><span class="identity-name">${esc(p.nickname)}</span></button>`}
 function renderPet(){
   const dock=$('petDock');
   if(!$('fishTreat')){
@@ -812,11 +814,12 @@ async deletePracticeError(id){
   await DB.deletePracticeError(id);state.feedback='';await reload();
   if(!isPracticeVisible(subject)){renderPet();return false}
 },
-openProfile:()=>{if(tab==='profile')return false;profileAvatarDraft=S.profile.avatar;profileReturn=tab;tab='profile'},
+openProfile:()=>{if(tab==='profile')return false;profileAvatarDraft=S.profile;profileReturn=tab;tab='profile'},
 closeProfile:()=>{tab=profileReturn},
 async saveProfile(){
-  const nicknameField=$('nickname'),status=$('profileStatus'),nickname=nicknameField.value.trim(),avatar=profileAvatarDraft;
-  await DB.put({profiles:[{id:OWNER_ACCOUNT,nickname,avatar,updatedAt:new Date().toISOString()}]});
+  const nicknameField=$('nickname'),status=$('profileStatus'),nickname=nicknameField.value.trim();
+  const {avatar,avatarFrame}=profileAvatarDraft;
+  await DB.put({profiles:[{id:OWNER_ACCOUNT,nickname,avatar,avatarFrame,updatedAt:new Date().toISOString()}]});
   S.profile=await DB.get('profiles',OWNER_ACCOUNT);
   renderIdentity();
   if(status.isConnected){nicknameField.value=S.profile.nickname;status.textContent='资料已保存'}
@@ -1024,7 +1027,7 @@ document.addEventListener('change',async e=>{const t=e.target;
       const avatar=await cropAvatar(file,t);
       if(t.isConnected){
         if(avatar)useProfileAvatar(avatar);
-        status.textContent=avatar?'裁剪完成，点保存':'';
+        status.textContent=avatar?'头像已调整，点保存':'';
       }
     }catch(error){status.textContent=error.message}
     finally{

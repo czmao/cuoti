@@ -58,9 +58,10 @@ header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(
 #identity{min-width:0}
 .identity-button{display:flex;align-items:center;gap:8px;max-width:100%;min-width:44px;padding:4px 8px}
 .identity-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.avatar{width:28px;height:28px;display:inline-grid;place-items:center;flex:none;border-radius:var(--avatar-radius);outline:1px solid var(--line);outline-offset:-1px;overflow:hidden;background:var(--warm);font-size:18px;line-height:1}
+.avatar{position:relative;width:28px;height:28px;display:inline-grid;place-items:center;flex:none;border-radius:var(--avatar-radius);outline:1px solid var(--line);outline-offset:-1px;overflow:hidden;background:var(--warm);font-size:18px;line-height:1}
 .avatar>img,.avatar-cat{display:block;width:100%;height:100%}
 .avatar>img{object-fit:cover}
+.avatar>img.avatar-positioned{position:absolute;object-fit:fill}
 .avatar-large{width:58px;height:58px;font-size:32px}
 .profile-card{max-width:520px}
 .profile-heading{display:flex;align-items:center;gap:12px;margin-bottom:16px}
@@ -365,7 +366,7 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
   </div>
 </dialog>
 <dialog id="avatarCropDialog" class="avatar-crop-dialog" aria-labelledby="avatarCropTitle">
-  <h2 id="avatarCropTitle">裁剪头像</h2>
+  <h2 id="avatarCropTitle">调整头像</h2>
   <canvas id="avatarCropPreview" class="avatar-crop-preview" width="320" height="320" tabindex="0" aria-label="拖动图片，或用方向键移动"></canvas>
   <p class="sub avatar-crop-hint">拖动图片调整位置</p>
   <label for="avatarZoom">缩放</label>
@@ -376,8 +377,8 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
   </form>
 </dialog>
 <script src="subjects.js?v=69"></script>
-<script src="db.js?v=63"></script>
-<script src="avatar.js?v=69"></script>
+<script src="db.js?v=71"></script>
+<script src="avatar.js?v=71"></script>
 <script src="camera.js"></script>
 <script src="diagrams.js"></script>
 <script src="backup.js?v=63"></script>
@@ -385,6 +386,6 @@ h3{margin:0 0 8px;font-size:20px;line-height:1.4}
 <script src="dedup.js?v=62"></script>
 <script src="path.js?v=50"></script>
 <script src="pet.js?v=66"></script>
-<script src="app.js?v=70"></script>
+<script src="app.js?v=71"></script>
 </body>
 </html>
