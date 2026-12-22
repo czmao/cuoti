@@ -61,24 +61,28 @@ figureBoxes 只标出解题所需的非文字配图，例如几何图、必须�
     return r.results||[];
   },
   async classify(subject,topics){
+    const english=subject===SUBJECTS.english;
     const standards=subject.classifications??[];
-    const aliases=new Map(standards.flatMap(({point,category,aliases})=>
-      [point,...aliases].map(from=>[from,{from,to:point,category}])));
     const items=[],pending=[];
     for(const topic of topics){
-      const match=aliases.get(topic.point);
-      if(match)items.push(match);
+      const match=english&&englishClassForPoint(topic.point);
+      if(match)items.push({from:topic.point,to:match.point,category:match.category});
       else pending.push(topic);
     }
     if(pending.length){
       const names=standards.map(({category,point})=>({category,point}));
-      const r=AI.parse(await AI.chat(`整理${subject.name}的知识点分类。待整理的大类、知识点名称及代表题：${JSON.stringify(pending)}\n可优先归入这些标准考点：${JSON.stringify(names)}。划分方式：${subject.point}。参考代表题，只归并考查同一种能力的知识点。各考点从 ${subject.categories.join('、')} 中选一个大类。可使用比旧名更稳定的新名称；同一批里所有归到一起的条目都直接写同一个最终名称。\n只返回 JSON：{"items":[{"from":"原名称","to":"最终名称","category":"大类"}]}。每个待整理的原知识点恰好出现一次，保留的名称也要返回。`));
-      const needed=new Set(pending.map(t=>t.point));
+      const prompts=pending.map(({point,category,examples},i)=>({
+        n:i+1,point:english?englishKnowledgePoint(point):point,category:english?englishKnowledgePoint(category):category,examples
+      }));
+      const r=AI.parse(await AI.chat(`整理${subject.name}的知识点分类。待整理的大类、知识点名称及代表题：${JSON.stringify(prompts)}\n${names.length?'优先归入这些常规考点：'+JSON.stringify(names)+'。':''}划分方式：${subject.point}。参考代表题，只归并考查同一种能力的知识点。${english?'忽略题型和作答形式。':''}各考点从 ${subject.categories.join('、')} 中选一个大类。同一批里所有归到一起的条目都直接写同一个最终名称。\n只返回 JSON：{"items":[{"n":序号,"to":"最终名称","category":"大类"}]}。每个待整理的序号恰好出现一次，保留的名称也要返回。`));
       for(const x of Array.isArray(r.items)?r.items:[]){
-        if(!needed.has(x?.from))continue;
-        const to=typeof x.to==='string'?x.to.trim():'';
-        const match=aliases.get(to);
-        items.push({from:x.from,to:match?.to??to,category:match?.category??(typeof x.category==='string'?x.category.trim():'')});
+        const topic=Number.isInteger(x?.n)?pending[x.n-1]:null;
+        if(!topic)continue;
+        const label=typeof x.to==='string'?x.to.trim():'';
+        const to=english?englishKnowledgePoint(label):label;
+        const match=english?englishClassForPoint(label):null;
+        const category=typeof x.category==='string'?x.category.trim():'';
+        items.push({from:topic.point,to:match?.point??to,category:match?.category??(english?englishKnowledgePoint(category):category)});
       }
     }
     const byFrom=new Map(items.map(x=>[x.from,x])),byTarget=new Map();

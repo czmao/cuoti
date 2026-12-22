@@ -22,15 +22,10 @@ async function cropAvatar(file,input){
   }finally{URL.revokeObjectURL(url)}
 }
 
-function paintAvatar(canvas,image,area,clip=false){
+function paintAvatar(canvas,image,area){
   const size=canvas.width,context=canvas.getContext('2d');
   context.fillStyle='#fff';
   context.fillRect(0,0,size,size);
-  if(clip){
-    context.beginPath();
-    context.arc(size/2,size/2,size/2,0,2*Math.PI);
-    context.clip();
-  }
   context.drawImage(image,...area,0,0,size,size);
 }
 
@@ -92,7 +87,7 @@ function showAvatarCrop(image){
       const selection=area(),size=Math.max(1,Math.min(AVATAR_MAX_EDGE,Math.floor(selection[2])));
       const canvas=document.createElement('canvas');
       canvas.width=canvas.height=size;
-      paintAvatar(canvas,image,selection,true);
+      paintAvatar(canvas,image,selection);
       const avatar=canvas.toDataURL('image/jpeg',.82);
       if(!isAvatarImage(avatar))throw new Error('头像生成失败，请换一张图片');
       resolve(avatar);

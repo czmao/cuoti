@@ -1,5 +1,5 @@
 // 界面层
-const APP_VERSION=68;
+const APP_VERSION=69;
 const TABS={book:'错题本',practice:'练习'};
 const DISCLOSURE_ICON=`<svg class="disclosure-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 const PROVIDERS={
@@ -69,6 +69,9 @@ const $=id=>document.getElementById(id);
 const openScanCamera=createScanCamera({capturePhoto:scanPhoto,openLibrary:()=>$('scan')?.click(),openNative:()=>$('scan-camera')?.click()});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cleanTags=values=>[...new Set((Array.isArray(values)?values:[]).filter(v=>typeof v==='string').map(v=>v.trim()).filter(v=>v&&v!=='星标'))];
+const splitTags=text=>cleanTags(text.split(/[,，、\n]+/));
+const visibleTags=(subject,tags)=>subject==='english'?tags.filter(tag=>!englishQuestionFormats(tag).length):tags;
+const knowledgeLabel=(subject,label)=>subject==='english'?englishKnowledgePoint(label):label;
 const topicKey=(s,p)=>s+'\0'+p;
 // 界面用的 mistakes 是“原题 + 分析”的临时组合，不单独存储
 async function reload(){
@@ -79,24 +82,40 @@ async function reload(){
   const mistakes=questions.map(q=>{
     const a=by.get(q.id)||{},subject=a.subject||'math',point=name(subject,a.point)||'';
     if(!q.deletedAt&&point&&a.category&&!categories.has(topicKey(subject,point)))categories.set(topicKey(subject,point),a.category);
-    return {id:q.id,subject,question:q.text,diagrams:q.diagrams||[],pitfall:a.pitfall,point,tags:cleanTags(a.tags),level:mistakeLevel(a.level),starred:!!a.starred,createdAt:q.createdAt,deletedAt:q.deletedAt};
+    return {id:q.id,subject,question:q.text,diagrams:q.diagrams||[],pitfall:a.pitfall,point,tags:visibleTags(subject,cleanTags(a.tags)),level:mistakeLevel(a.level),starred:!!a.starred,createdAt:q.createdAt,deletedAt:q.deletedAt};
   });
   S={tax,analyses,practices,attempts,profile,categories,mistakes,fish,affection};
 }
 const analysis=(id,o)=>({id,subject:'math',point:'',correctAnswer:'',by:'user',model:'',...S.analyses.find(a=>a.id===id),...o,updatedAt:new Date().toISOString()});
 const pointName=(s,p)=>S.tax[s]?.alias?.[p]||p;
 const category=(s,p)=>S.tax[s]?.category?.[p]||S.categories.get(topicKey(s,p))||'';
+function displayClassification(subject,point){
+  const standard=subject==='english'?englishClassForPoint(point):null;
+  const name=S.tax[subject]?.category?.[point]||standard?.category||category(subject,point);
+  return {point:standard?.point??knowledgeLabel(subject,point),category:knowledgeLabel(subject,name)};
+}
 const again=m=>({id:uid(),questionId:m.id,subject:m.subject,point:m.point,correct:false,createdAt:new Date().toISOString()});
 const knownPoints=()=>Object.fromEntries(Object.keys(SUBJECTS).map(k=>[k,[...new Set(S.mistakes.filter(m=>m.subject===k&&!m.deletedAt&&m.point).map(m=>m.point))]]));
-const knownClassifications=()=>Object.fromEntries(Object.entries(knownPoints()).map(([subject,points])=>[
-  subject,points.map(point=>({point,category:category(subject,point)}))
-]));
-function useIntakeClassification(item,batchCategories){
-  const point=pointName(item.subject,item.point.trim());
+const knownClassifications=()=>Object.fromEntries(Object.entries(knownPoints()).map(([subject,points])=>{
+  const groups=points.map(point=>displayClassification(subject,point)).filter(({point})=>point);
+  return [subject,[...new Map(groups.map(group=>[group.point,group])).values()]];
+}));
+function useIntakeClassification(item,known,batchCategories){
+  let point=pointName(item.subject,item.point.trim()),suggestedCategory=item.category.trim();
+  if(item.subject==='english'){
+    const tags=splitTags(item.tagText);
+    item.formatTags=cleanTags([...(item.formatTags??[]),...englishQuestionFormats([item.point,point,item.category,...tags].join(' '))]);
+    item.tagText=visibleTags(item.subject,tags).join('，');
+    const standard=englishClassForPoint(point);
+    point=standard?.point??englishKnowledgePoint(point);
+    suggestedCategory=standard?.category??englishKnowledgePoint(suggestedCategory);
+  }
+  item.point=point;
+  item.category=suggestedCategory;
   if(!point)return;
   const key=topicKey(item.subject,point);
-  const name=category(item.subject,point)||batchCategories.get(key)||item.category.trim();
-  item.point=point;
+  const existing=known[item.subject]?.find(group=>group.point===point);
+  const name=existing?.category||knowledgeLabel(item.subject,category(item.subject,point))||batchCategories.get(key)||suggestedCategory;
   item.category=name;
   if(name)batchCategories.set(key,name);
 }
@@ -106,10 +125,10 @@ async function recognize(file){
     image.src=src;
     try{await image.decode()}catch{throw new Error('图片读取失败')}
     const preview=photoPreview(image),model=AI.config.model;
-    const items=await AI.readPhoto(preview,knownClassifications()),batchCategories=new Map();
+    const known=knownClassifications(),items=await AI.readPhoto(preview,known),batchCategories=new Map();
     for(const q of items){
-      useIntakeClassification(q,batchCategories);
       q.tagText=cleanTags(q.tags).join('，');
+      useIntakeClassification(q,known,batchCategories);
       q.diagrams=cropQuestionDiagrams(image,q.figureBoxes);
     }
     let dedupFailed=false;
@@ -128,7 +147,7 @@ const practiceErrors=(attempts=practiceAttempts())=>attempts.filter(a=>!a.correc
 function groupsByTopic(items){
   const groups=new Map();
   for(const item of items){
-    const point=item.point||'',name=category(subj,point);
+    const {point,category:name}=displayClassification(subj,item.point||'');
     if(!groups.has(name))groups.set(name,new Map());
     const topics=groups.get(name);
     if(!topics.has(point))topics.set(point,[]);
@@ -814,20 +833,20 @@ removeDiagram(v){
 },
 async keepAll(){const chosen=draft.items.filter(q=>q.keep);
   if(!chosen.length)throw new Error('请勾选要保存的题');
-  const now=new Date().toISOString(),rows=[],repeats=[],batchCategories=new Map();
+  const now=new Date().toISOString(),rows=[],repeats=[],known=knownClassifications(),batchCategories=new Map();
   for(const c of chosen){
     if(!c.subject){revealReviewField(c,'subject');throw new Error('请修改不支持的科目，或取消勾选')}
     const existing=!c.isNew&&find(c.dupOf);
     if(existing&&!existing.deletedAt)repeats.push(again(existing));
     else{
-      useIntakeClassification(c,batchCategories);
+      useIntakeClassification(c,known,batchCategories);
       const missing=['question','category','point'].find(key=>!c[key].trim());
       if(missing){revealReviewField(c,missing);throw new Error('请填写勾选新题的题干、大类和知识点')}
       rows.push({c,id:uid()});
     }
   }
   await DB.put({attempts:repeats,questions:rows.map(({c,id})=>({id,text:c.question.trim(),diagrams:c.diagrams,studentAnswer:c.wrongAnswer.trim(),source:'photo',createdAt:now,deletedAt:null,history:[]})),
-    analyses:rows.map(({c,id})=>analysis(id,{subject:c.subject,category:c.category.trim(),point:c.point.trim(),tags:cleanTags(c.tagText.split(/[,，、\n]+/)),level:mistakeLevel(c.level),correctAnswer:c.correctAnswer.trim(),pitfall:c.pitfall,by:'ai',model:draft.model}))});
+    analyses:rows.map(({c,id})=>analysis(id,{subject:c.subject,category:c.category.trim(),point:c.point.trim(),tags:cleanTags([...splitTags(c.tagText),...(c.formatTags??[])]),level:mistakeLevel(c.level),correctAnswer:c.correctAnswer.trim(),pitfall:c.pitfall,by:'ai',model:draft.model}))});
   subj=chosen[0].subject;draft=null;await reload();scrollTo(0,0);alert([rows.length?`新增 ${rows.length} 道题`:'',repeats.length?`记录 ${repeats.length} 道重复错题`:''].filter(Boolean).join('，'))},
 async del(v){if(!confirm('删除这道错题？'))return false;
   await DB.put({questions:[{...await DB.get('questions',v),deletedAt:new Date().toISOString()}]});await reload()},
@@ -920,7 +939,7 @@ async tidy(){
   const merges=items.filter(x=>x.from!==x.to);
   const changes=items.filter(x=>x.from!==x.to||category(s,x.from)!==x.category);
   if(!changes.length){alert('分类无需调整');return false}
-  if(!confirm('更新以下分类？\n'+changes.map(x=>x.from+' → '+x.category+' / '+x.to).join('\n')))return false;
+  if(!confirm('更新以下分类？\n'+changes.map(x=>(knowledgeLabel(s,x.from)||'待标注考点')+' → '+x.category+' / '+x.to).join('\n')))return false;
   const old=S.tax[s]||{alias:{},category:{}},map=Object.fromEntries(items.map(x=>[x.from,x.to]));
   const alias=Object.fromEntries(Object.entries(old.alias).map(([k,v])=>[k,map[v]||v]));
   for(const x of merges)alias[x.from]=x.to;
