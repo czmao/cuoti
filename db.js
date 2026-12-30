@@ -138,6 +138,10 @@ const MIGRATIONS={
 let conn;
 const done=tx=>new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=tx.onabort=()=>no(new Error('保存失败，请检查存储空间'))});
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+function finishWrite(tx,changed){
+  if(tx.db.name==='cuoti')tx.addEventListener('complete',()=>{if(changed())DB.onChange?.()},{once:true});
+  return done(tx);
+}
 
 // 在同一事务中检查余额并写回，防止快速投喂或多个标签页重复扣鱼。
 function updateFishReward(change){
@@ -154,7 +158,7 @@ function updateFishReward(change){
       updated=true;
     };
   };
-  return done(tx).then(()=>updated)
+  return finishWrite(tx,()=>updated).then(()=>updated)
 }
 
 function promotedMistakeIds(mistakes,pending,attempts){
@@ -272,7 +276,7 @@ const DB={
   recordPracticeAttempt(attempt){
     const row=forOwner('attempts',attempt);
     const tx=conn.transaction(['attempts','rewards','practices'],'readwrite'),store=tx.objectStore('attempts');
-    let delta=0;
+    let delta=0,changed=false;
     const previous=store.get(row.id);
     previous.onsuccess=()=>{
       const prior=previous.result?.deletedAt?null:previous.result;
@@ -285,12 +289,13 @@ const DB={
         if(next.pendingSettlement&&typeof settledCorrect==='boolean')next.settledCorrect=settledCorrect;
         else delete next.settledCorrect;
         store.put(next);
+        changed=true;
         rememberAnsweredPracticeItem(tx.objectStore('practices'),row);
         const previousFish=prior?(prior.correct?1:-1):0;
         if(fishPeriod===period)delta=(row.correct?1:-1)-previousFish;
       };
     };
-    return done(tx).then(()=>delta)
+    return finishWrite(tx,()=>changed).then(()=>delta)
   },
   settlePractice(subject){
     const tx=conn.transaction(['attempts','analyses','questions','taxonomy','rewards'],'readwrite');
@@ -336,7 +341,7 @@ const DB={
         result.settled=pending.length;
       };
     };
-    return done(tx).then(()=>result);
+    return finishWrite(tx,()=>result.settled>0).then(()=>result);
   },
   clearNegativeFish(){
     // 清零只开启新的结算期，保留好感度和历史作答。
@@ -347,23 +352,28 @@ const DB={
   },
   deletePracticeError(id){
     const tx=conn.transaction(['attempts','practices'],'readwrite'),store=tx.objectStore('attempts'),request=store.get(id);
+    let changed=false;
     request.onsuccess=()=>{
       const row=request.result;
       if(row?.practiceId&&row.itemId&&row.correct===false){
         rememberAnsweredPracticeItem(tx.objectStore('practices'),row);
         store.put(forOwner('attempts',{id,subject:row.subject,deletedAt:new Date().toISOString()}));
+        changed=true;
       }
     };
-    return done(tx)
+    return finishWrite(tx,()=>changed)
   },
   savePracticeDetails(id,patches){
     const tx=conn.transaction('practices','readwrite'),store=tx.objectStore('practices');
     const byId=new Map(patches.map(p=>[p.id,p])),request=store.get(id),updatedAt=new Date().toISOString();
+    let changed=false;
     request.onsuccess=()=>{
       const practice=request.result;
-      if(practice)store.put({...practice,items:practice.items.map(item=>byId.has(item.id)?{...item,...byId.get(item.id),updatedAt}:item)});
+      if(!practice?.items.some(item=>byId.has(item.id)))return;
+      store.put({...practice,items:practice.items.map(item=>byId.has(item.id)?{...item,...byId.get(item.id),updatedAt}:item)});
+      changed=true;
     };
-    return done(tx)
+    return finishWrite(tx,()=>changed)
   },
   // 一次写入多张表，要么全成功要么全不写
   put(changes){const names=Object.keys(changes);
@@ -379,7 +389,7 @@ const DB={
         }else store.put(row);
       }
     });
-    return done(tx)
+    return finishWrite(tx,()=>rows.some(list=>list.length))
   },
   // 在同一事务中读取原题、分析和练习，避免备份混入不同时间的记录。
   async dump(existing){

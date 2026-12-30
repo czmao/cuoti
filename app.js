@@ -1,5 +1,5 @@
 // 界面层
-const APP_VERSION=71;
+const APP_VERSION=72;
 const TABS={book:'错题本',practice:'练习'};
 const DISCLOSURE_ICON=`<svg class="disclosure-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 const PROVIDERS={
@@ -627,9 +627,14 @@ set(){
     <p class="sub">保存和恢复会合并记录，保留只在一边存在的数据。</p>
   </details>
   <div class="row settings-actions"><button class="p" data-a="backupToGitHub">备份到 GitHub</button><button data-a="restoreFromGitHub">从 GitHub 恢复</button></div>
+  <p id="autoBackupStatus" class="sub settings-status" role="status">${esc(GitBackup.status())}</p>
   <p id="backupStatus" class="sub settings-status" role="status"></p></div></div>
   <p class="sub settings-version">版本 v${APP_VERSION}</p>`}
 };
+function updateAutoBackupStatus(){
+  const status=$('autoBackupStatus');
+  if(status)status.textContent=GitBackup.status();
+}
 function renderIdentity(){const p=S.profile;$('identity').innerHTML=DEMO?'<a class="demo-exit" href="./">返回错题本</a>':`<button class="identity-button" type="button" data-a="openProfile" aria-label="编辑主帐号资料"><span class="avatar" aria-hidden="true">${avatarContent(p)}</span><span class="identity-name">${esc(p.nickname)}</span></button>`}
 function renderPet(){
   const dock=$('petDock');
@@ -1062,7 +1067,13 @@ if(BOOK_DEMO){
   migrateAccountSetting('githubToken','cuoti.githubToken');
   AI.load();
   DB.open().then(async()=>{
-    try{await reload();render();navigator.storage?.persist?.()}
+    try{
+      await reload();
+      DB.onChange=GitBackup.queue;
+      GitBackup.startAuto(updateAutoBackupStatus);
+      render();
+      navigator.storage?.persist?.();
+    }
     catch(error){console.error(error);alert('无法显示本地错题本，请刷新页面')}
   },error=>{console.error(error);alert('无法打开本地数据库')});
   if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');

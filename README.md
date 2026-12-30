@@ -15,6 +15,7 @@
 
 - `admin` 使用固定备份位置 `czmao/cuoti` 仓库、`cuoti-backup` 分支下的 `backups/admin.jsonl`，可在「设置 → GitHub 备份」查看。
 - 在 GitHub 创建细粒度个人访问令牌，仓库范围选备份仓库，权限设置为 **Contents → Read and write**，然后在页面保存令牌。 [创建令牌](https://github.com/settings/personal-access-tokens/new)
+- 已配置 GitHub 令牌的设备会在保存改动后自动备份。短时间内的连续改动会合并上传。离线的改动会在重新联网或再次打开应用后补传。
 - 点「备份到 GitHub」会把本地的错题、分类、练习和帐号资料合并到远端。公开仓库的备份可公开读取。备份包含压缩后的头像整图、头像显示选区和题目配图，不含错题整页照片、API Key 或令牌。
 - 点「从 GitHub 恢复」会把远端备份合并到本地。只存在于一边的记录会保留，同一条记录有冲突时优先使用较新的版本。主动删除留下的标记也会合并。读取公开备份无需令牌。
 
